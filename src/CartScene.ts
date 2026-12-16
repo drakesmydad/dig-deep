@@ -42,7 +42,7 @@ export class CartScene extends Phaser.Scene {
     fillScreen(this, 0x1a120c)
     this.g = this.add.graphics().setDepth(2)
     this.hud = pix(this, W / 2, 48, '', 10, '#ffe566')
-    titleCard(this, 'ORE CART RUSH', 'TAP LEFT OR RIGHT TO SWITCH LANES', () => {
+    titleCard(this, 'ORE CART RUSH', 'TAP LEFT OR RIGHT\nTO SWITCH LANES', () => {
       this.phase = 'play'
       this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
         this.downX = p.x
@@ -131,6 +131,8 @@ export class CartScene extends Phaser.Scene {
   private finish(): void {
     if (this.phase === 'done') return
     this.phase = 'done'
+    this.hud.setVisible(false)
+    this.g.setVisible(false)
     this.input.off('pointerdown')
     this.input.off('pointerup')
     resultsCard(this, 'HAUL IN', `+$${this.haul.toLocaleString('en-US')}   ${this.gems} GEMS`, () => {

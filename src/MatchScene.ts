@@ -1,6 +1,6 @@
 import Phaser from 'phaser'
 import { W, type ZoneId } from './balance'
-import { fillScreen, finishMini, pix, resultsCard, scaled, titleCard } from './mini'
+import { fillScreen, finishMini, pix, pointerXY, resultsCard, scaled, titleCard } from './mini'
 
 const COLORS = [0x3a3a3a, 0xe09a62, 0xffe07a, 0xff5ad0]
 const N = 6
@@ -19,7 +19,9 @@ export class MatchScene extends Phaser.Scene {
   private boost = false
   private g!: Phaser.GameObjects.Graphics
   private hud!: Phaser.GameObjects.Text
-  private from: { r: number; c: number } | null = null
+  private selected: { r: number; c: number } | null = null
+  private drag: { r: number; c: number; x: number; y: number } | null = null
+  private finger: number | null = null
 
   constructor() {
     super({ key: 'match', active: false })
@@ -32,7 +34,9 @@ export class MatchScene extends Phaser.Scene {
     this.left = 30
     this.cash = 0
     this.boost = false
-    this.from = null
+    this.selected = null
+    this.drag = null
+    this.finger = null
     this.board = this.deal()
     if (this.primed) {
       this.board[2] = [0, 0, 0, 1, 2, 3]
@@ -42,12 +46,13 @@ export class MatchScene extends Phaser.Scene {
     this.g = this.add.graphics().setDepth(2)
     this.hud = pix(this, W / 2, 48, '', 10, '#ffe566')
     this.draw()
-    titleCard(this, 'GEM MATCH', 'SWIPE TO MATCH 3', () => {
+    if (this.input.manager.touch) this.input.manager.touch.capture = true
+    titleCard(this, 'GEM MATCH', 'SWIPE OR TAP TWO GEMS', () => {
       this.phase = 'play'
-      this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
-        this.from = this.cellAt(p.x, p.y)
-      })
-      this.input.on('pointerup', (p: Phaser.Input.Pointer) => this.release(p.x, p.y))
+      this.input.on('pointerdown', (p: Phaser.Input.Pointer) => this.touchDown(p))
+      this.input.on('pointermove', (p: Phaser.Input.Pointer) => this.touchMove(p))
+      this.input.on('pointerup', (p: Phaser.Input.Pointer) => this.touchUp(p))
+      this.input.on('pointerupoutside', (p: Phaser.Input.Pointer) => this.touchUp(p))
     })
   }
 
@@ -75,19 +80,75 @@ export class MatchScene extends Phaser.Scene {
     return { r, c }
   }
 
-  private release(x: number, y: number): void {
-    if (this.phase !== 'play' || !this.from) return
-    const to = this.cellAt(x, y)
-    const from = this.from
-    this.from = null
-    if (!to) return
-    const dr = to.r - from.r
-    const dc = to.c - from.c
-    if (Math.abs(dr) + Math.abs(dc) !== 1) return
-    this.swap(from, to)
-    const gained = this.resolve()
-    if (!gained) this.swap(from, to)
+  private touchDown(p: Phaser.Input.Pointer): void {
+    if (this.phase !== 'play') return
+    if (this.finger != null && p.id !== this.finger) return
+    const at = pointerXY(this, p)
+    const cell = this.cellAt(at.x, at.y)
+    if (!cell) return
+    this.finger = p.id
+    if (this.selected && this.adjacent(this.selected, cell)) {
+      this.tryMove(this.selected, cell)
+      this.drag = null
+      this.finger = null
+      return
+    }
+    this.selected = cell
+    this.drag = { r: cell.r, c: cell.c, x: at.x, y: at.y }
     this.draw()
+  }
+
+  private touchMove(p: Phaser.Input.Pointer): void {
+    if (this.phase !== 'play' || !this.drag || p.id !== this.finger) return
+    const at = pointerXY(this, p)
+    const dx = at.x - this.drag.x
+    const dy = at.y - this.drag.y
+    if (Math.hypot(dx, dy) < 18) return
+    const target =
+      Math.abs(dx) >= Math.abs(dy)
+        ? { r: this.drag.r, c: this.drag.c + Math.sign(dx) }
+        : { r: this.drag.r + Math.sign(dy), c: this.drag.c }
+    const from = { r: this.drag.r, c: this.drag.c }
+    this.drag = null
+    this.finger = null
+    if (this.inside(target)) this.tryMove(from, target)
+    else {
+      this.selected = null
+      this.draw()
+    }
+  }
+
+  private touchUp(p: Phaser.Input.Pointer): void {
+    if (p.id !== this.finger) return
+    const drag = this.drag
+    this.drag = null
+    this.finger = null
+    if (this.phase !== 'play' || !drag) return
+    const at = pointerXY(this, p)
+    const dx = at.x - drag.x
+    const dy = at.y - drag.y
+    if (Math.hypot(dx, dy) < 18) return
+    const target =
+      Math.abs(dx) >= Math.abs(dy)
+        ? { r: drag.r, c: drag.c + Math.sign(dx) }
+        : { r: drag.r + Math.sign(dy), c: drag.c }
+    if (this.inside(target)) this.tryMove({ r: drag.r, c: drag.c }, target)
+  }
+
+  private tryMove(from: { r: number; c: number }, to: { r: number; c: number }): void {
+    if (!this.adjacent(from, to)) return
+    this.selected = null
+    this.swap(from, to)
+    if (!this.resolve()) this.swap(from, to)
+    this.draw()
+  }
+
+  private adjacent(a: { r: number; c: number }, b: { r: number; c: number }): boolean {
+    return Math.abs(a.r - b.r) + Math.abs(a.c - b.c) === 1
+  }
+
+  private inside(cell: { r: number; c: number }): boolean {
+    return cell.r >= 0 && cell.c >= 0 && cell.r < N && cell.c < N
   }
 
   private swap(a: { r: number; c: number }, b: { r: number; c: number }): void {
@@ -171,9 +232,13 @@ export class MatchScene extends Phaser.Scene {
         this.g.fillStyle(0x1a120c, 1)
         this.g.fillRect(x, y, CELL, CELL)
         if (kind >= 0) {
-          this.g.fillStyle(COLORS[kind], 1)
-          this.g.fillRect(x + 4, y + 4, CELL - 8, CELL - 8)
+        this.g.fillStyle(COLORS[kind], 1)
+        this.g.fillRect(x + 4, y + 4, CELL - 8, CELL - 8)
+        if (this.selected && this.selected.r === r && this.selected.c === c) {
+          this.g.lineStyle(3, 0xfff6d0, 1)
+          this.g.strokeRect(x + 2, y + 2, CELL - 4, CELL - 4)
         }
+      }
       }
     }
   }
@@ -181,8 +246,12 @@ export class MatchScene extends Phaser.Scene {
   private finish(): void {
     if (this.phase === 'done') return
     this.phase = 'done'
+    this.hud.setVisible(false)
+    this.g.setVisible(false)
     this.input.off('pointerdown')
+    this.input.off('pointermove')
     this.input.off('pointerup')
+    this.input.off('pointerupoutside')
     const extra = this.boost ? '   2X FOR 60s' : ''
     resultsCard(this, 'SORTED', `+$${this.cash.toLocaleString('en-US')}${extra}`, () => {
       finishMini(this, { cash: this.cash, boost: this.boost })

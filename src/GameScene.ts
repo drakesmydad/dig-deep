@@ -215,6 +215,7 @@ export class GameScene extends Phaser.Scene {
     this.saveAcc = 0
     const loaded = loadGame(Date.now())
     this.state = loaded.state
+    grindSeam(this.state)
     buildArt(this)
     this.input.mouse?.disableContextMenu()
 

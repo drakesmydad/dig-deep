@@ -83,6 +83,8 @@ export class StrikeScene extends Phaser.Scene {
   private finish(jackpot: boolean): void {
     if (this.phase === 'done') return
     this.phase = 'done'
+    this.label.setVisible(false)
+    this.g.setVisible(false)
     this.input.off('pointerdown')
     const cash = jackpot ? scaled(this.zone, 1600) : scaled(this.zone, 70 + this.hits * 90)
     const title = jackpot ? 'JACKPOT' : 'IT HOLDS'

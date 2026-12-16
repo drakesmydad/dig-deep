@@ -41,5 +41,15 @@ async function boot(): Promise<void> {
     scene: [GameScene, StrikeScene, CartScene, MatchScene],
   })
 
-  game.events.once('ready', () => document.getElementById('boot')?.remove())
+  game.events.once('ready', () => {
+    document.getElementById('boot')?.remove()
+    const canvas = game.canvas
+    canvas.style.touchAction = 'none'
+    if (game.input.touch) game.input.touch.capture = true
+    const blockGesture = (event: TouchEvent) => {
+      if (event.cancelable) event.preventDefault()
+    }
+    canvas.addEventListener('touchstart', blockGesture, { passive: false })
+    canvas.addEventListener('touchmove', blockGesture, { passive: false })
+  })
 }
