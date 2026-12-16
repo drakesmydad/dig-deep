@@ -28,6 +28,7 @@ import {
   nextMinerCost,
   nextPickCost,
   pickCap,
+  blocksShaft,
   minerDamage,
   minerSwingMs,
   nextSpeedCost,
@@ -87,7 +88,7 @@ export interface OfflineCopy {
   cap: string
 }
 
-const KINDS: BlockKind[] = ['dirt', 'stone', 'coal', 'copper', 'gold', 'gem', 'chest']
+const KINDS: BlockKind[] = ['dirt', 'stone', 'coal', 'copper', 'gold', 'gem', 'chest', 'boulder', 'rail', 'geode']
 
 function emptyReport(): OfflineReport {
   return { ms: 0, capped: false, cashGained: 0, bagGained: 0, blocks: 0, show: false }
@@ -110,6 +111,8 @@ export function newGame(now: number): GameState {
     totalEarned: 0,
     totalDug: 0,
     startedAt: now,
+    digMs: 0,
+    boostUntil: 0,
   }
 }
 
@@ -122,7 +125,7 @@ export function bagValue(state: GameState): number {
 export function gateInfo(state: GameState): Gate | null {
   if (state.extraDepth > 0) return null
   const last = state.floors[state.floors.length - 1]
-  if (!last || last.blocks.some((b) => b.hp > 0)) return null
+  if (!last || last.blocks.some((b) => blocksShaft(b))) return null
   const nextDepth = (last.index + 2) * METERS
   if (state.zone < 2 && nextDepth >= GOLD_DEPTH) {
     return { zone: 2, depth: nextDepth, cost: GOLD_COST, title: 'THE GOLD CAVES', blurb: 'GOLD ORE PAYS BIG' }
@@ -141,7 +144,7 @@ function refillFace(floor: Floor): void {
 
 function openNext(state: GameState): 'opened' | 'refilled' | 'gate' | 'busy' {
   const last = state.floors[state.floors.length - 1]
-  if (!last || last.blocks.some((b) => b.hp > 0)) return 'busy'
+  if (!last || last.blocks.some((b) => blocksShaft(b))) return 'busy'
   const gate = gateInfo(state)
   if (gate) {
     // Short of the unlock price, the face grows back richer instead of going blank.
@@ -167,7 +170,7 @@ function openNext(state: GameState): 'opened' | 'refilled' | 'gate' | 'busy' {
 export function swingAt(state: GameState, floorIndex: number, blockIndex: number, damage?: number): SwingResult {
   const floor = state.floors.find((f) => f.index === floorIndex)
   const block = floor?.blocks[blockIndex]
-  if (!floor || !block || block.hp <= 0) {
+  if (!floor || !block || block.hp <= 0 || !blocksShaft(block)) {
     return { result: 'idle', floor: floorIndex, block: blockIndex }
   }
   if (state.bag.length >= bagCapacity(state.bagLevel)) {
@@ -186,7 +189,7 @@ export function swingAt(state: GameState, floorIndex: number, blockIndex: number
   block.hp = 0
   state.bag.push({ kind: block.kind, value: block.value })
   state.totalDug += 1
-  const floorCleared = floor.blocks.every((b) => b.hp <= 0)
+  const floorCleared = floor.blocks.every((b) => !blocksShaft(b))
   let opened = false
   let refilled = false
   let gated = false
@@ -218,12 +221,21 @@ export function swingAt(state: GameState, floorIndex: number, blockIndex: number
 }
 
 export function sellBag(state: GameState): number {
-  const total = bagValue(state)
+  let total = bagValue(state)
   if (state.bag.length === 0) return 0
+  if (state.boostUntil > Date.now()) total *= 2
   state.bag = []
   state.cash += total
   state.totalEarned += total
   return total
+}
+
+export function grantCash(state: GameState, amount: number): number {
+  const n = Math.max(0, Math.floor(amount))
+  if (n <= 0) return 0
+  state.cash += n
+  state.totalEarned += n
+  return n
 }
 
 function spend(state: GameState, cost: number | null): boolean {
@@ -284,7 +296,7 @@ export function assignMiners(state: GameState): ({ floor: number; block: number 
   const out: ({ floor: number; block: number } | null)[] = []
   const cap = bagCapacity(state.bagLevel)
   const blocked = state.bag.length >= cap
-  const open = blocked ? [] : state.floors.filter((f) => f.blocks.some((b) => b.hp > 0))
+  const open = blocked ? [] : state.floors.filter((f) => f.blocks.some((b) => blocksShaft(b)))
   open.sort((a, b) => b.index - a.index)
   const claimed = new Set<string>()
   for (let m = 0; m < state.miners; m++) {
@@ -296,14 +308,14 @@ export function assignMiners(state: GameState): ({ floor: number; block: number 
     let block = -1
     for (let i = 0; i < floor.blocks.length; i++) {
       const key = `${floor.index}:${i}`
-      if (floor.blocks[i].hp > 0 && !claimed.has(key)) {
+      if (blocksShaft(floor.blocks[i]) && !claimed.has(key)) {
         block = i
         claimed.add(key)
         break
       }
     }
     if (block < 0) {
-      block = floor.blocks.findIndex((b) => b.hp > 0)
+      block = floor.blocks.findIndex((b) => blocksShaft(b))
     }
     out.push(block < 0 ? null : { floor: floor.index, block })
   }
@@ -505,6 +517,8 @@ function sanitize(raw: unknown): GameState | null {
     totalEarned: Math.max(0, Math.floor(s.totalEarned ?? 0)),
     totalDug: Math.max(0, Math.floor(s.totalDug ?? 0)),
     startedAt: typeof s.startedAt === 'number' ? s.startedAt : Date.now(),
+    digMs: Math.max(0, Math.floor(s.digMs ?? 0)),
+    boostUntil: Math.max(0, Math.floor(s.boostUntil ?? 0)),
   }
 }
 

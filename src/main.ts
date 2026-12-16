@@ -1,6 +1,9 @@
 import Phaser from 'phaser'
 import { H, W } from './balance'
+import { CartScene } from './CartScene'
 import { GameScene } from './GameScene'
+import { MatchScene } from './MatchScene'
+import { StrikeScene } from './StrikeScene'
 
 void boot()
 
@@ -35,7 +38,7 @@ async function boot(): Promise<void> {
     },
     fps: { target: 60 },
     input: { activePointers: 3 },
-    scene: [GameScene],
+    scene: [GameScene, StrikeScene, CartScene, MatchScene],
   })
 
   game.events.once('ready', () => document.getElementById('boot')?.remove())

@@ -31,7 +31,7 @@ export const GOLD_COST = 3200
 export const GEM_COST = 18000
 
 export type ZoneId = 1 | 2 | 3
-export type BlockKind = 'dirt' | 'stone' | 'coal' | 'copper' | 'gold' | 'gem' | 'chest'
+export type BlockKind = 'dirt' | 'stone' | 'coal' | 'copper' | 'gold' | 'gem' | 'chest' | 'boulder' | 'rail' | 'geode'
 
 export interface Block {
   kind: BlockKind
@@ -67,6 +67,8 @@ export interface GameState {
   totalEarned: number
   totalDug: number
   startedAt: number
+  digMs: number
+  boostUntil: number
 }
 
 export const PICKS = [
@@ -100,6 +102,9 @@ export const KIND_TINT: Record<BlockKind, number> = {
   gold: 0xffe56a,
   gem: 0xea78ff,
   chest: 0xffd056,
+  boulder: 0x9aa0a8,
+  rail: 0xffe07a,
+  geode: 0xff5ad0,
 }
 
 export function clamp(n: number, a: number, b: number): number {
@@ -109,6 +114,21 @@ export function clamp(n: number, a: number, b: number): number {
 export function pickPower(level: number): number {
   const i = clamp(level, 1, PICKS.length) - 1
   return PICKS[i].power
+}
+
+export function isEventBlock(kind: BlockKind): boolean {
+  return kind === 'boulder' || kind === 'rail' || kind === 'geode'
+}
+
+/** Event blocks are optional. They never hold the shaft shut. */
+export function blocksShaft(block: { kind: BlockKind; hp: number }): boolean {
+  return block.hp > 0 && !isEventBlock(block.kind)
+}
+
+export function zoneMul(zone: ZoneId): number {
+  if (zone === 1) return 1
+  if (zone === 2) return 4
+  return 12
 }
 
 /** Crew swings slower than the player's pick so tapping still matters. */
@@ -267,6 +287,9 @@ const BASE_HP: Record<BlockKind, number> = {
   gold: 10,
   gem: 13,
   chest: 1,
+  boulder: 1,
+  rail: 1,
+  geode: 1,
 }
 
 function scaledHp(kind: BlockKind, index: number, zone: ZoneId): number {

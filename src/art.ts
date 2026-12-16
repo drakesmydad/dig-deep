@@ -163,6 +163,48 @@ export function buildArt(scene: Phaser.Scene): void {
     px(ctx, 12, 10, 2, 2, '#ffe07a')
   })
 
+  make(scene, 'block-boulder', 56, 56, (ctx) => {
+    rock(ctx, '#8d939c', '#c5ccd4', '#5c636c', (c) => {
+      px(c, 16, 14, 24, 22, '#6e757e')
+      px(c, 20, 18, 16, 14, '#aeb6bf')
+      px(c, 18, 20, 4, 10, '#3e444c')
+      px(c, 28, 16, 3, 16, '#3e444c')
+      px(c, 22, 28, 12, 3, '#3e444c')
+    })
+  })
+
+  make(scene, 'block-rail', 56, 56, (ctx) => {
+    rock(ctx, '#6a5340', '#8a6a4e', '#3e2c1c', (c) => {
+      px(c, 8, 14, 40, 4, '#d7dde6')
+      px(c, 8, 34, 40, 4, '#d7dde6')
+      px(c, 14, 14, 4, 24, '#9aa3b0')
+      px(c, 26, 14, 4, 24, '#9aa3b0')
+      px(c, 38, 14, 4, 24, '#9aa3b0')
+      px(c, 24, 6, 8, 4, '#ffe566')
+    })
+  })
+
+  make(scene, 'block-geode', 56, 56, (ctx) => {
+    rock(ctx, '#3a2458', '#5a3890', '#241438', (c) => {
+      c.fillStyle = '#ff5ad0'
+      c.beginPath()
+      c.moveTo(28, 12)
+      c.lineTo(42, 26)
+      c.lineTo(28, 42)
+      c.lineTo(14, 26)
+      c.fill()
+      c.fillStyle = '#7cf0ff'
+      c.beginPath()
+      c.moveTo(28, 18)
+      c.lineTo(36, 26)
+      c.lineTo(28, 34)
+      c.lineTo(20, 26)
+      c.fill()
+      px(c, 26, 22, 4, 4, '#fff')
+      px(c, 8, 8, 4, 4, '#ffe566')
+    })
+  })
+
   make(scene, 'crack1', 56, 56, (ctx) => cracks(ctx, false))
   make(scene, 'crack2', 56, 56, (ctx) => cracks(ctx, true))
 

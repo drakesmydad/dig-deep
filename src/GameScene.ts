@@ -32,6 +32,7 @@ import {
   SURFACE_H,
   W,
   type Block,
+  type BlockKind,
   type Floor,
   type GameState,
   bagCapacity,
@@ -43,6 +44,7 @@ import {
   floorTop,
   formatDepth,
   formatMoney,
+  isEventBlock,
   minerDamage,
   minerLock,
   minerSwingMs,
@@ -60,6 +62,7 @@ import {
   bagValue,
   gateInfo,
   goalText,
+  grantCash,
   grindSeam,
   laterHint,
   loadGame,
@@ -78,6 +81,7 @@ import {
   tryUnlock,
   type OfflineReport,
 } from './logic'
+import { type MiniOut } from './mini'
 
 interface Row {
   root: Phaser.GameObjects.Container
@@ -177,6 +181,10 @@ export class GameScene extends Phaser.Scene {
   private toastTitle!: Phaser.GameObjects.Text
   private toastSub!: Phaser.GameObjects.Text
   private toastUntil = 0
+  private nextBoulder = 0
+  private digSave = 0
+  private debugPrime = false
+  private boostBadge!: Phaser.GameObjects.Text
 
   private readonly collectRect: Rect = { x: 48, y: 508, w: 294, h: 52 }
   private readonly resetRect: Rect = { x: 48, y: 468, w: 294, h: 48 }
@@ -223,6 +231,8 @@ export class GameScene extends Phaser.Scene {
     this.buildToast()
     this.buildModals()
     this.rebuildWorld()
+    this.applyDebug()
+    this.nextBoulder = this.state.digMs + 120_000 + Math.random() * 60_000
     this.refreshUi()
     this.maybeFollow(true)
 
@@ -246,7 +256,11 @@ export class GameScene extends Phaser.Scene {
   update(time: number, dt: number): void {
     this.now = time
     const step = Math.min(dt, 48)
-    if (!this.paused && this.modal !== 'offline') this.tickCrew(step)
+    if (!this.paused && this.modal !== 'offline') {
+      this.tickCrew(step)
+      this.tickEvents(step)
+    }
+    this.paintBoost()
     this.placeCrew()
     this.juice.update(step)
     this.tickScroll(step)
@@ -403,6 +417,7 @@ export class GameScene extends Phaser.Scene {
     this.hudCash = this.text(CASH_PILL.x + 40, CASH_PILL.y + 20, '$0', 10, '#5a3414', 0, 0.5, 'none')
     this.hudDepth = this.text(DEPTH_PILL.x + 42, DEPTH_PILL.y + 20, '0m', 10, '#5a3414', 0, 0.5, 'none')
     hud.add([this.hudCash, this.hudDepth])
+    this.boostBadge = this.text(W - 10, HUD_H + 10, '', 8, '#ffe566', 1, 0).setDepth(250).setVisible(false)
   }
 
   private buildPanel(): void {
@@ -568,13 +583,13 @@ export class GameScene extends Phaser.Scene {
     root.add([img, crack, flash])
     let sparkle: Phaser.GameObjects.Image | null = null
     let bubble: Phaser.GameObjects.Container | null = null
-    const shiny = block.kind === 'gold' || block.kind === 'gem' || block.kind === 'chest'
+    const shiny = block.kind === 'gold' || block.kind === 'gem' || block.kind === 'chest' || block.kind === 'rail' || block.kind === 'geode'
     if (shiny && block.hp > 0) {
       sparkle = this.add.image(block.kind === 'chest' ? 18 : 16, -18, 'sparkle')
       root.add(sparkle)
     }
     const tutorial = floor.index === 0 && index === 0 && block.hp === block.maxHp && this.state.totalDug === 0
-    if (block.hp > 0 && (block.kind === 'chest' || tutorial)) {
+    if (block.hp > 0 && (block.kind === 'chest' || isEventBlock(block.kind) || tutorial)) {
       bubble = this.speechBubble('TAP!')
       bubble.setPosition(0, -BLOCK / 2 - 16)
       root.add(bubble)
@@ -831,6 +846,7 @@ export class GameScene extends Phaser.Scene {
     }
     if (res.opened || res.refilled || res.gated) {
       this.rebuildWorld()
+      if (res.opened) this.sprinkle(this.state.floors[this.state.floors.length - 1])
       this.maybeFollow(who === 'player')
       if (res.zoneEntered === 2) this.showToast('THE GOLD CAVES', 'GOLD PAYS BIG')
       if (res.zoneEntered === 3) this.showToast('THE GEM LAYER', 'DIG THE BRIGHT ONES')
@@ -1122,7 +1138,15 @@ export class GameScene extends Phaser.Scene {
       return
     }
     const hit = this.hitBlock(p.x, p.y)
-    if (hit) this.applySwing(hit.floor, hit.block, 'player')
+    if (!hit) return
+    const block = this.blockAt(hit.floor, hit.block)
+    if (block && isEventBlock(block.kind)) {
+      const key = block.kind === 'boulder' ? 'strike' : block.kind === 'rail' ? 'cart' : 'match'
+      this.beginMini(key, hit.floor, hit.block, block.kind === 'geode' && this.debugPrime)
+      this.debugPrime = false
+      return
+    }
+    this.applySwing(hit.floor, hit.block, 'player')
   }
 
   private activate(id: string): void {
@@ -1337,6 +1361,116 @@ export class GameScene extends Phaser.Scene {
     if (this.sellHint.visible) {
       this.sellHint.y = SEND_BTN.y - 6 + Math.sin(this.now / 150) * 3
     }
+  }
+
+  private tickEvents(step: number): void {
+    this.state.digMs += step
+    this.digSave += step
+    if (this.digSave > 8000) {
+      this.digSave = 0
+      saveGame(this.state)
+    }
+    if (this.state.digMs < this.nextBoulder) return
+    this.nextBoulder = this.state.digMs + 120_000 + Math.random() * 60_000
+    this.spawnBoulder()
+  }
+
+  private spawnBoulder(): void {
+    if (this.alive(this.state.zone, 'boulder') >= 1) return
+    const floors = [...this.state.floors].reverse()
+    for (const floor of floors) {
+      const open = floor.blocks
+        .map((block, index) => ({ block, index }))
+        .filter((cell) => cell.block.hp > 0 && !isEventBlock(cell.block.kind))
+      if (open.length < 2) continue
+      const pick = open[Math.floor(Math.random() * open.length)]
+      this.makeEvent(floor, pick.index, 'boulder')
+      return
+    }
+  }
+
+  private sprinkle(floor: Floor): void {
+    if (floor.index < 4) return
+    this.maybeRare(floor, 'rail', 0.08)
+    if (floor.index >= 6) this.maybeRare(floor, 'geode', 0.08)
+  }
+
+  private maybeRare(floor: Floor, kind: 'rail' | 'geode', chance: number): void {
+    if (Math.random() > chance) return
+    if (this.alive(floor.zone, kind) >= 3) return
+    const open = floor.blocks
+      .map((block, index) => ({ block, index }))
+      .filter((cell) => cell.block.hp > 0 && !isEventBlock(cell.block.kind))
+    if (open.length < 2) return
+    const pick = open[Math.floor(Math.random() * open.length)]
+    this.makeEvent(floor, pick.index, kind)
+  }
+
+  private alive(zone: number, kind: BlockKind): number {
+    let n = 0
+    for (const floor of this.state.floors) {
+      if (floor.zone !== zone) continue
+      for (const block of floor.blocks) if (block.hp > 0 && block.kind === kind) n += 1
+    }
+    return n
+  }
+
+  private makeEvent(floor: Floor, index: number, kind: BlockKind): void {
+    const block = floor.blocks[index]
+    block.kind = kind
+    block.hp = 1
+    block.maxHp = 1
+    block.value = 0
+    this.retile(floor.index, index)
+  }
+
+  private retile(floorIndex: number, index: number): void {
+    const key = `${floorIndex}:${index}`
+    this.blockViews.get(key)?.root.destroy()
+    this.blockViews.delete(key)
+    const floor = this.state.floors.find((entry) => entry.index === floorIndex)
+    const block = floor?.blocks[index]
+    if (floor && block) this.spawnBlock(floor, index, block)
+  }
+
+  private applyDebug(): void {
+    if (typeof location === 'undefined') return
+    const flag = new URLSearchParams(location.search).get('debug')
+    const kind = flag === 'boulder' ? 'boulder' : flag === 'rail' ? 'rail' : flag === 'gem' || flag === 'geode' ? 'geode' : null
+    if (!kind) return
+    const floor = this.state.floors[0]
+    if (!floor) return
+    this.debugPrime = kind === 'geode'
+    this.makeEvent(floor, Math.min(2, floor.blocks.length - 1), kind)
+  }
+
+  private beginMini(key: string, floor: number, index: number, primed: boolean): void {
+    const block = this.blockAt(floor, index)
+    if (!block || block.hp <= 0) return
+    block.hp = 0
+    this.blockViews.get(`${floor}:${index}`)?.root.setVisible(false)
+    this.commit()
+    this.paused = true
+    this.input.enabled = false
+    this.scene.pause()
+    this.scene.launch(key, { zone: this.state.zone, primed })
+    this.scene.get(key).events.once('done', (out: MiniOut) => {
+      grantCash(this.state, out.cash)
+      if (out.boost) this.state.boostUntil = Math.max(this.state.boostUntil, Date.now()) + 60_000
+      this.commit()
+      this.paused = false
+      this.input.enabled = true
+      this.scene.resume()
+      this.refreshUi()
+      this.juice.floater(W / 2, HUD_H + 90, `+${formatMoney(out.cash)}`, '#ffe566', true, true)
+    })
+  }
+
+  private paintBoost(): void {
+    const left = this.state.boostUntil - Date.now()
+    const on = left > 0
+    this.boostBadge.setVisible(on)
+    if (on) this.boostBadge.setText(`2X ${Math.ceil(left / 1000)}s`)
   }
 
   private commit(): void {
