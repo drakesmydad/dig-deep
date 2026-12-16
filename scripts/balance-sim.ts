@@ -1,0 +1,167 @@
+import {
+  bagCapacity,
+  elevInterval,
+  minerDamage,
+  MINER_SWING_MS,
+  mulberry32,
+  nextBagCost,
+  nextElevCost,
+  nextMinerCost,
+  nextPickCost,
+  type GameState,
+} from '../src/balance'
+import {
+  applyOffline,
+  assignMiners,
+  gateInfo,
+  grindSeam,
+  newGame,
+  sellBag,
+  setRng,
+  shownDepth,
+  swingAt,
+  tryBuyBag,
+  tryBuyElevator,
+  tryBuyMiner,
+  tryBuyPick,
+  tryUnlock,
+} from '../src/logic'
+
+function cheapest(state: GameState): boolean {
+  const options: { cost: number; buy: () => boolean }[] = []
+  const pick = nextPickCost(state.pickaxe, state.zone)
+  if (pick != null) options.push({ cost: pick, buy: () => tryBuyPick(state) })
+  const bag = nextBagCost(state.bagLevel, state.zone)
+  if (bag != null) options.push({ cost: bag, buy: () => tryBuyBag(state) })
+  const miner = nextMinerCost(state.miners, state.zone)
+  if (miner != null) options.push({ cost: miner, buy: () => tryBuyMiner(state) })
+  const elev = nextElevCost(state.elevator, state.zone)
+  if (elev != null) options.push({ cost: elev, buy: () => tryBuyElevator(state) })
+  options.sort((a, b) => a.cost - b.cost)
+  if (options.length > 0 && state.cash >= options[0].cost) return options[0].buy()
+  return false
+}
+
+function deepest(state: GameState): { floor: number; block: number } | null {
+  for (let f = state.floors.length - 1; f >= 0; f--) {
+    const floor = state.floors[f]
+    for (let i = 0; i < floor.blocks.length; i++) {
+      if (floor.blocks[i].hp > 0) return { floor: floor.index, block: i }
+    }
+  }
+  return null
+}
+
+function advance(state: GameState, acc: { miner: number; elev: number }, ms: number): void {
+  acc.miner += ms
+  acc.elev += ms
+  while (acc.miner >= MINER_SWING_MS) {
+    acc.miner -= MINER_SWING_MS
+    for (const tgt of assignMiners(state)) {
+      if (tgt) swingAt(state, tgt.floor, tgt.block, minerDamage(state.pickaxe))
+    }
+  }
+  const every = elevInterval(state.elevator)
+  if (every > 0 && acc.elev >= every) {
+    acc.elev -= every
+    if (state.bag.length > 0) sellBag(state)
+  }
+}
+
+interface Marks {
+  pick: number
+  miner: number
+  elev: number
+  gate: number
+  gold: number
+  grinds: number
+}
+
+function run(seed: number, tapsPerSec: number): { t: number; marks: Marks; state: GameState } {
+  setRng(mulberry32(seed))
+  const state = newGame(0)
+  const acc = { miner: 0, elev: 0 }
+  const marks: Marks = { pick: -1, miner: -1, elev: -1, gate: -1, gold: -1, grinds: 0 }
+  let t = 0
+  const limit = 20 * 60 * 1000
+  const stamp = () => {
+    if (marks.pick < 0 && state.pickaxe >= 2) marks.pick = t
+    if (marks.miner < 0 && state.miners >= 1) marks.miner = t
+    if (marks.elev < 0 && state.elevator >= 1) marks.elev = t
+  }
+  while (t < limit && state.zone < 2) {
+    stamp()
+    const gate = gateInfo(state)
+    if (gate && marks.gate < 0) marks.gate = t
+    if (gate && state.cash >= gate.cost) {
+      tryUnlock(state)
+      marks.gold = t
+      break
+    }
+    if (cheapest(state)) {
+      t += 350
+      advance(state, acc, 350)
+      continue
+    }
+    if (state.bag.length >= bagCapacity(state.bagLevel)) {
+      sellBag(state)
+      t += 450
+      advance(state, acc, 450)
+      continue
+    }
+    const tgt = deepest(state)
+    if (!tgt) {
+      if (gate) {
+        grindSeam(state)
+        marks.grinds += 1
+        t += 200
+        advance(state, acc, 200)
+        continue
+      }
+      break
+    }
+    swingAt(state, tgt.floor, tgt.block)
+    const dt = 1000 / tapsPerSec
+    t += dt
+    advance(state, acc, dt)
+  }
+  stamp()
+  return { t, marks, state }
+}
+
+function sec(ms: number): string {
+  if (ms < 0) return '—'
+  return `${(ms / 1000).toFixed(1)}s`
+}
+
+function summarize(label: string, taps: number, seeds: number[]): void {
+  const runs = seeds.map((seed) => run(seed, taps))
+  const avg = (pick: (m: Marks) => number) => {
+    const vals = runs.map((r) => pick(r.marks)).filter((n) => n >= 0)
+    if (!vals.length) return -1
+    vals.sort((a, b) => a - b)
+    return vals[Math.floor(vals.length / 2)]
+  }
+  const cash = runs.map((r) => (r.marks.gold >= 0 ? r.state.cash : -1)).filter((n) => n >= 0)
+  cash.sort((a, b) => a - b)
+  const times = runs.map((r) => r.marks.gold).filter((n) => n >= 0)
+  times.sort((a, b) => a - b)
+  const grinds = runs.reduce((s, r) => s + r.marks.grinds, 0)
+  const mid = Math.floor(cash.length / 2)
+  console.log(
+    `${label} taps=${taps}  pick ${sec(avg((m) => m.pick))}  miner ${sec(avg((m) => m.miner))}  elev ${sec(avg((m) => m.elev))}  gate ${sec(avg((m) => m.gate))}  gold ${sec(avg((m) => m.gold))} (${sec(times[0] ?? -1)}–${sec(times[times.length - 1] ?? -1)})  cash $${cash[0] ?? '—'}-$${cash[mid] ?? '—'}-$${cash[cash.length - 1] ?? '—'}  grinds ${grinds}  kit pick${runs[0].state.pickaxe} miners${runs[0].state.miners} elev${runs[0].state.elevator} bag${runs[0].state.bagLevel} earned $${runs[0].state.totalEarned}`,
+  )
+  const sample = runs[0]
+  if (sample.state.miners > 0) {
+    const snap = structuredClone(sample.state)
+    snap.lastTick = 0
+    const away = applyOffline(snap, 30 * 60 * 1000)
+    console.log(
+      `  offline 30m from seed ${seeds[0]} end-state: +$${away.cashGained} bag $${away.bagGained} blocks ${away.blocks} show ${away.show} depth ${shownDepth(snap)}`,
+    )
+  }
+}
+
+const seeds = [1, 2, 3, 4, 5, 6, 7, 8]
+for (const taps of [2.4, 3.0, 3.6]) summarize('eager', taps, seeds)
+setRng(Math.random)
