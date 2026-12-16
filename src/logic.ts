@@ -7,11 +7,8 @@ import {
   BAGS,
   COLS,
   ELEV,
-  GEM_COST,
-  GEM_DEPTH,
-  GOLD_COST,
-  GOLD_DEPTH,
-  MAX_DEPTH,
+  GATES,
+  HIVE_END,
   MAX_MINERS,
   METERS,
   MINER_SPEED_MS,
@@ -29,6 +26,7 @@ import {
   nextPickCost,
   pickCap,
   blocksShaft,
+  isEventBlock,
   minerDamage,
   minerSwingMs,
   nextSpeedCost,
@@ -64,11 +62,14 @@ export interface SwingResult {
 }
 
 export interface Gate {
-  zone: 2 | 3
+  zone: ZoneId
   depth: number
   cost: number
   title: string
   blurb: string
+  toast: string
+  fill: number
+  edge: number
 }
 
 export interface OfflineReport {
@@ -88,7 +89,42 @@ export interface OfflineCopy {
   cap: string
 }
 
-const KINDS: BlockKind[] = ['dirt', 'stone', 'coal', 'copper', 'gold', 'gem', 'chest', 'boulder', 'rail', 'geode']
+const KINDS: BlockKind[] = [
+  'dirt',
+  'stone',
+  'coal',
+  'copper',
+  'gold',
+  'gem',
+  'chest',
+  'boulder',
+  'rail',
+  'geode',
+  'shard',
+  'prism',
+  'cluster',
+  'bone',
+  'relic',
+  'amber',
+  'ice',
+  'frost',
+  'glacier',
+  'lava',
+  'obsidian',
+  'ember',
+  'spore',
+  'chitin',
+  'egg',
+]
+
+function asZone(value: unknown): ZoneId {
+  return typeof value === 'number' && value >= 1 && value <= 8 ? (value as ZoneId) : 1
+}
+
+function frontierNext(state: GameState): number {
+  const last = state.floors[state.floors.length - 1]
+  return (last.index + 2) * METERS + state.extraDepth
+}
 
 function emptyReport(): OfflineReport {
   return { ms: 0, capped: false, cashGained: 0, bagGained: 0, blocks: 0, show: false }
@@ -123,17 +159,21 @@ export function bagValue(state: GameState): number {
 }
 
 export function gateInfo(state: GameState): Gate | null {
-  if (state.extraDepth > 0) return null
   const last = state.floors[state.floors.length - 1]
   if (!last || last.blocks.some((b) => blocksShaft(b))) return null
-  const nextDepth = (last.index + 2) * METERS
-  if (state.zone < 2 && nextDepth >= GOLD_DEPTH) {
-    return { zone: 2, depth: nextDepth, cost: GOLD_COST, title: 'THE GOLD CAVES', blurb: 'GOLD ORE PAYS BIG' }
+  const depth = frontierNext(state)
+  const def = GATES.find((gate) => state.zone < gate.zone && depth >= gate.depth)
+  if (!def) return null
+  return {
+    zone: def.zone,
+    depth: def.depth,
+    cost: def.cost,
+    title: def.title,
+    blurb: def.blurb,
+    toast: def.toast,
+    fill: def.fill,
+    edge: def.edge,
   }
-  if (state.zone < 3 && nextDepth >= GEM_DEPTH) {
-    return { zone: 3, depth: nextDepth, cost: GEM_COST, title: 'THE GEM LAYER', blurb: 'BRIGHT GEMS BELOW' }
-  }
-  return null
 }
 
 function refillFace(floor: Floor): void {
@@ -167,15 +207,18 @@ function openNext(state: GameState): 'opened' | 'refilled' | 'gate' | 'busy' {
     return 'gate'
   }
   const nextIndex = last.index + 1
-  const nextDepth = (nextIndex + 1) * METERS
-  if (state.zone >= 3 && nextDepth > MAX_DEPTH) {
+  const nextDepth = (nextIndex + 1) * METERS + state.extraDepth
+  if (state.zone >= 8 && nextDepth > HIVE_END) {
     state.extraDepth += METERS
-    const made = makeFloor(last.index, 3, rng)
+    const made = makeFloor(last.index, 8, rng)
     last.blocks = made.blocks
-    last.zone = 3
+    last.zone = 8
     return 'refilled'
   }
-  state.floors.push(makeFloor(nextIndex, zoneForDepth(nextDepth, state.zone), rng))
+  if (state.extraDepth >= METERS) state.extraDepth -= METERS
+  const depthForZone = (nextIndex + 1) * METERS
+  const zone = zoneForDepth(depthForZone, state.zone)
+  state.floors.push(makeFloor(nextIndex, zone < state.zone ? state.zone : zone, rng))
   return 'opened'
 }
 
@@ -344,9 +387,9 @@ export function shownDepth(state: GameState): number {
 }
 
 export function goalText(state: GameState): string {
-  if (state.zone < 2) return `GOLD CAVES  ${GOLD_DEPTH}m  ${formatMoney(GOLD_COST)}`
-  if (state.zone < 3) return `GEM LAYER  ${GEM_DEPTH}m  ${formatMoney(GEM_COST)}`
-  return 'GEM LAYER  KEEP DIGGING'
+  const next = GATES.find((gate) => gate.zone === ((state.zone + 1) as ZoneId))
+  if (!next) return 'ALIEN HIVE  KEEP DIGGING'
+  return `${next.short}  ${next.depth}m  ${formatMoney(next.cost)}`
 }
 
 export function offlineCopy(report: OfflineReport): OfflineCopy {
@@ -469,8 +512,20 @@ export function loadGame(now: number): { state: GameState; offline: OfflineRepor
     }
   }
   const offline = loaded ? applyOffline(state, now) : emptyReport()
+  revealReachedGate(state)
   saveGame(state)
   return { state, offline }
+}
+
+function revealReachedGate(state: GameState): void {
+  const next = GATES.find((gate) => gate.zone === ((state.zone + 1) as ZoneId))
+  const last = state.floors[state.floors.length - 1]
+  if (!next || !last) return
+  const shown = (last.index + 1) * METERS + state.extraDepth
+  if (shown + METERS < next.depth) return
+  for (const block of last.blocks) {
+    if (!isEventBlock(block.kind)) block.hp = 0
+  }
 }
 
 function isKind(value: unknown): value is BlockKind {
@@ -482,7 +537,7 @@ function sanitize(raw: unknown): GameState | null {
   const s = raw as Partial<GameState>
   if (s.v !== 1 || !Array.isArray(s.floors) || s.floors.length < 1) return null
   if (typeof s.cash !== 'number' || !Number.isFinite(s.cash)) return null
-  const zone: ZoneId = s.zone === 2 || s.zone === 3 ? s.zone : 1
+  const zone: ZoneId = asZone(s.zone)
   const floors: Floor[] = []
   for (let i = 0; i < s.floors.length; i++) {
     const f = s.floors[i] as Partial<Floor> | null
@@ -498,7 +553,7 @@ function sanitize(raw: unknown): GameState | null {
         value: Math.max(0, Math.floor(b.value)),
       })
     }
-    const fz: ZoneId = f.zone === 2 || f.zone === 3 ? f.zone : 1
+    const fz: ZoneId = asZone(f.zone)
     floors.push({ index: i, zone: fz, blocks })
   }
   const bagLevel = clampInt(s.bagLevel, 0, BAGS.length - 1)
@@ -538,7 +593,9 @@ function clampInt(n: unknown, a: number, b: number): number {
 
 export function laterHint(zone: ZoneId): string {
   if (zone < 2) return 'UNLOCK GOLD FIRST'
-  return 'UNLOCK GEMS FIRST'
+  if (zone < 3) return 'UNLOCK GEMS FIRST'
+  const next = GATES.find((gate) => gate.zone === ((zone + 1) as ZoneId))
+  return next ? `UNLOCK ${next.short}` : 'DEEPEST LAYER'
 }
 
 // Re-exported so the scene can read caps without a second import site.

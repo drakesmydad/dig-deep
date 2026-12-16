@@ -205,6 +205,33 @@ export function buildArt(scene: Phaser.Scene): void {
     })
   })
 
+  const ores: [string, string, string, string, string][] = [
+    ['block-shard', '#2a6ea8', '#7ecbff', '#14385c', '#e8f7ff'],
+    ['block-prism', '#4a2a88', '#b388ff', '#241448', '#f2e8ff'],
+    ['block-cluster', '#3a28c8', '#8a7cff', '#1a1468', '#ffffff'],
+    ['block-bone', '#c8b494', '#f2e6d0', '#8a7458', '#fffaf0'],
+    ['block-relic', '#a67a32', '#e6c36a', '#5c4014', '#fff2c4'],
+    ['block-amber', '#d4841c', '#ffc14a', '#7a4408', '#fff0c8'],
+    ['block-ice', '#8ec8e4', '#f4fbff', '#3a7494', '#ffffff'],
+    ['block-frost', '#5aa0d4', '#c6ecff', '#245880', '#f4fbff'],
+    ['block-glacier', '#d0e8f4', '#ffffff', '#6aa0c0', '#bfe6ff'],
+    ['block-lava', '#c43a12', '#ff7a3a', '#6a1408', '#ffd0a0'],
+    ['block-obsidian', '#241c30', '#4a4060', '#100c18', '#8a80a8'],
+    ['block-ember', '#e09018', '#ffe07a', '#7a4008', '#fff6c8'],
+    ['block-spore', '#3a9a32', '#9dff74', '#145814', '#e8ffc8'],
+    ['block-chitin', '#8aaa22', '#e4ff6a', '#445808', '#f8ffd0'],
+    ['block-egg', '#a040b8', '#f08cff', '#541468', '#ffe8ff'],
+  ]
+  for (const [key, base, hi, lo, spot] of ores) {
+    make(scene, key, 56, 56, (ctx) => {
+      rock(ctx, base, hi, lo, (c) => {
+        px(c, 16, 16, 10, 8, spot)
+        px(c, 30, 22, 8, 6, hi)
+        px(c, 20, 32, 12, 6, lo)
+      })
+    })
+  }
+
   make(scene, 'crack1', 56, 56, (ctx) => cracks(ctx, false))
   make(scene, 'crack2', 56, 56, (ctx) => cracks(ctx, true))
 

@@ -24,6 +24,7 @@ import {
 import {
   BLOCK,
   FLOOR_H,
+  GATES,
   GATE_H,
   HUD_H,
   KIND_TINT,
@@ -639,9 +640,10 @@ export class GameScene extends Phaser.Scene {
 
   private addZoneLabel(floor: Floor): void {
     const y = floorTop(floor.index) - 20
-    const title = floor.zone === 2 ? 'THE GOLD CAVES' : 'THE GEM LAYER'
+    const gate = GATES.find((entry) => entry.zone === floor.zone)
+    const title = gate?.title ?? 'DEEPER'
     const g = this.add.graphics()
-    g.fillStyle(floor.zone === 2 ? 0x8a4e08 : 0x4c2078, 1)
+    g.fillStyle(gate?.edge ?? 0x4c2078, 1)
     g.fillRoundedRect(86, y - 10, 218, 20, 4)
     this.actorLayer.add(g)
     this.actorLayer.add(this.text(W / 2, y, title, 8, '#fff6d0', 0.5, 0.5))
@@ -663,8 +665,8 @@ export class GameScene extends Phaser.Scene {
     if (!gate) return
     const y = floorTop(this.state.floors.length)
     const g = this.add.graphics()
-    const fill = gate.zone === 2 ? 0xe2a033 : 0x8a44c8
-    const edge = gate.zone === 2 ? 0x8a5a12 : 0x4c2078
+    const fill = gate.fill
+    const edge = gate.edge
     g.fillStyle(edge, 1)
     g.fillRoundedRect(16, y + 8, 358, 112, 12)
     g.fillStyle(fill, 1)
@@ -833,8 +835,8 @@ export class GameScene extends Phaser.Scene {
       this.rebuildWorld()
       if (res.opened) this.sprinkle(this.state.floors[this.state.floors.length - 1])
       this.maybeFollow(who === 'player')
-      if (res.zoneEntered === 2) this.showToast('THE GOLD CAVES', 'GOLD PAYS BIG')
-      if (res.zoneEntered === 3) this.showToast('THE GEM LAYER', 'DIG THE BRIGHT ONES')
+      const toast = GATES.find((gate) => gate.zone === res.zoneEntered)
+      if (toast) this.showToast(toast.title, toast.toast)
       this.commit()
     } else {
       this.dirty = true
@@ -981,8 +983,8 @@ export class GameScene extends Phaser.Scene {
     this.maybeFollow(true)
     this.refreshUi()
     this.popText(this.hudCash)
-    if (before.zone === 2) this.showToast('THE GOLD CAVES', 'GOLD PAYS BIG')
-    if (before.zone === 3) this.showToast('THE GEM LAYER', 'DIG THE BRIGHT ONES')
+    const toast = GATES.find((gate) => gate.zone === before.zone)
+    if (toast) this.showToast(toast.title, toast.toast)
     this.commit()
   }
 

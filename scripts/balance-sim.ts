@@ -5,6 +5,7 @@ import {
   minerDamage,
   minerSwingMs,
   mulberry32,
+  zoneMul,
   nextBagCost,
   nextElevCost,
   nextMinerCost,
@@ -18,6 +19,7 @@ import {
   bagValue,
   gateButtonText,
   gateInfo,
+  grantCash,
   grindSeam,
   newGame,
   sellBag,
@@ -83,28 +85,38 @@ interface Marks {
   gate: number
   gold: number
   grinds: number
+  reached: Record<number, number>
 }
 
-function run(seed: number, tapsPerSec: number): { t: number; marks: Marks; state: GameState } {
+function run(seed: number, tapsPerSec: number, stopAt = 2): { t: number; marks: Marks; state: GameState } {
   setRng(mulberry32(seed))
   const state = newGame(0)
   const acc = { miner: 0, elev: 0 }
-  const marks: Marks = { pick: -1, miner: -1, elev: -1, gate: -1, gold: -1, grinds: 0 }
+  const marks: Marks = { pick: -1, miner: -1, elev: -1, gate: -1, gold: -1, grinds: 0, reached: {} }
   let t = 0
-  const limit = 20 * 60 * 1000
+  let lastBonus = 0
+  const limit = (stopAt <= 2 ? 20 : 240) * 60 * 1000
   const stamp = () => {
     if (marks.pick < 0 && state.pickaxe >= 2) marks.pick = t
     if (marks.miner < 0 && state.miners >= 1) marks.miner = t
     if (marks.elev < 0 && state.elevator >= 1) marks.elev = t
+    if (marks.reached[state.zone] == null) marks.reached[state.zone] = t
   }
-  while (t < limit && state.zone < 2) {
+  while (t < limit && state.zone < stopAt) {
     stamp()
+    if (t >= 6 * 60 * 1000 && t - lastBonus >= 150_000) {
+      lastBonus = t
+      grantCash(state, Math.round(zoneMul(state.zone) * 700))
+    }
     const gate = gateInfo(state)
     if (gate && marks.gate < 0) marks.gate = t
     if (gate && state.cash >= gate.cost) {
+      const entering = gate.zone
       tryUnlock(state)
-      marks.gold = t
-      break
+      marks.reached[entering] = t
+      if (entering === 2 && marks.gold < 0) marks.gold = t
+      if (state.zone >= stopAt) break
+      continue
     }
     if (cheapest(state)) {
       t += 350
@@ -223,4 +235,24 @@ function gateChecks(): void {
 const seeds = [1, 2, 3, 4, 5, 6, 7, 8]
 for (const taps of [2.4, 3.0, 3.6]) summarize('eager', taps, seeds)
 gateChecks()
+
+function median(vals: number[]): number {
+  const ok = vals.filter((n) => n >= 0).sort((a, b) => a - b)
+  if (!ok.length) return -1
+  return ok[Math.floor(ok.length / 2)]
+}
+
+function zoneTable(): void {
+  const deepSeeds = [1, 2, 3, 4, 5, 6]
+  const runs = deepSeeds.map((seed) => run(seed, 3, 9))
+  const names = ['surface', 'gold', 'gems', 'crystal', 'fossil', 'frozen', 'magma', 'hive']
+  console.log('zone table at 3 taps/sec, median of 6 seeds, with a mini-game bonus every 2.5 min after minute 6')
+  for (let zone = 1; zone <= 8; zone++) {
+    const ms = median(runs.map((r) => r.marks.reached[zone] ?? -1))
+    const mins = ms < 0 ? '—' : (ms / 60000).toFixed(1)
+    console.log(`  zone ${zone} ${names[zone - 1]}  ${mins} min`)
+  }
+}
+
+zoneTable()
 setRng(Math.random)

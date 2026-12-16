@@ -18,13 +18,24 @@ When the next zone is paid for, an unlock button sits on the rock. Tap it. The g
 
 ## Progression
 
-Three zones, each with its own rock color and ore.
+Eight zones. Each one after the surface is a gate: pay the price, get a toast, and the rock changes. LATER on a shop row means the next tier waits for a deeper zone. The gem layer is not the end. Past the alien hive, at 7,800m, the bottom floor refills instead of growing forever.
 
-1. Dirt and stone, from the surface to 410m. Coal and copper. The gold caves are the first big save: **$3,200 at 420m**.
-2. Gold caves. Ore pays more. The next save is the gem layer, **$18,000 at 920m**.
-3. Gem layer. Past 1,500m the bottom floor refills instead of the mine growing without limit.
+A real playtest reached 1,510m in about 20 minutes with every old upgrade maxed and about $69,000 unspent. Zones 2 and 3 are tougher now (about 2.6× and 2× the old hit points), the gem gate is **$64,000**, and the shop keeps opening tiers so that pile has somewhere to go. The crystal gate is **$240,000**, so $69,000 cannot skip it.
 
-First prices: pickaxe **$40**, bag **$70** (8 slots to 16), first miner **$250**, elevator **$420**. Miners swing every 1.2 seconds at about half the pickaxe's power, so tapping is still the fast way through a floor. SPEED, under the miner row, shortens that swing for the whole crew: **$2,400** (1.0s), **$6,200** (0.85s), **$13,000** (0.7s), **$26,000** (0.6s), then **$50,000** (0.5s). In the first zone the shop stops at pickaxe 4, two miners, speed 2, elevator 1, and a 28-slot bag, so a spending spree cannot empty the wallet before the gold gate. The gold caves open speed 4, and the gem layer opens the last step. If you reach a gate a little short, the face grows back as a richer seam until you can pay.
+| Zone | Gate | Price | Ores | Sim time to arrive |
+| --- | --- | --- | --- | --- |
+| Surface | — | — | dirt, stone, coal, copper | 0 |
+| Gold caves | 420m | $3,200 | gold, copper, gems | 5.4 min |
+| Gem layer | 920m | $64,000 | gems, gold | 34.5 min |
+| Crystal cavern | 1,520m | $240,000 | shard, prism, cluster | 62.9 min |
+| Fossil ruins | 2,300m | $2,800,000 | bone, relic, amber | 77.0 min |
+| Frozen depths | 3,300m | $9,000,000 | ice, frost, glacier | 94.3 min |
+| Magma core | 4,500m | $28,000,000 | lava, obsidian, ember | 118.5 min |
+| Alien hive | 6,000m | $55,000,000 | spore, chitin, egg | 144.9 min |
+
+Those times are the eager 3-tap sim, median of 6 seeds. After minute 6 it also banks a mini-game payout every 2.5 minutes (`700 ×` the zone multiplier, about half a Perfect Strike). Chests are already in the rocks. That margin is why the table is meant to be read as real play, not as a pure tap-bot. A thumb is a little slower than the bot in the opening, which is still about 5.4 minutes to gold (about 5.3 to 5.7 across seeds).
+
+First prices: pickaxe **$40**, bag **$70** (8 slots to 16), first miner **$250**, elevator **$420**. Miners swing every 1.2 seconds at about half the pickaxe's power. SPEED shortens that swing: **$2,400** (1.0s), **$6,200** (0.85s), **$13,000** (0.7s), **$26,000** (0.6s), **$50,000** (0.5s), then **$64,000** (0.42s) and further steps down to 0.2s. In the first zone the shop stops at pickaxe 4, two miners, speed 2, elevator 1, and a 28-slot bag. Each deeper zone opens another pickaxe, bag, miner, speed, and elevator tier. The gem layer is where the old caps used to end; it now sells two more of each, starting with an elevator at **$36,000**. A maxed gem-layer save loads onto the crystal gate with those new prices lit. Mini-game cash scales ×1, ×4, ×12, ×28, ×60, ×130, ×280, ×600 by zone. If you reach a gate a little short, the face grows back as a richer seam until you can pay.
 
 Chests and the occasional rare gem are buried in the rock. A chest is one tap, marked TAP!, and pays a big chunk.
 

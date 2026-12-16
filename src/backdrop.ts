@@ -26,31 +26,25 @@ function hash(n: number): number {
   return x - Math.floor(x)
 }
 
+const PALETTE: Record<number, { bg: number; alt: number; shaft: number; pebble: number; seam: number }> = {
+  1: { bg: 0x7a4e2c, alt: 0x694226, shaft: 0x3d2818, pebble: 0x4a301c, seam: 0x1a120c },
+  2: { bg: 0x7a4e1c, alt: 0x684214, shaft: 0x3a2410, pebble: 0xe2b04a, seam: 0xe2b02a },
+  3: { bg: 0x321c52, alt: 0x261444, shaft: 0x180e2c, pebble: 0x6a48a0, seam: 0xc86bff },
+  4: { bg: 0x16325a, alt: 0x102848, shaft: 0x0c1c38, pebble: 0x7ecbff, seam: 0x6aa8ff },
+  5: { bg: 0x6a5340, alt: 0x5a4634, shaft: 0x3a2c20, pebble: 0xd8c4a0, seam: 0xe6d3b0 },
+  6: { bg: 0x1c4a62, alt: 0x163e54, shaft: 0x0e2c40, pebble: 0xd7f6ff, seam: 0x9fd4ff },
+  7: { bg: 0x5a1c12, alt: 0x48140e, shaft: 0x2a0c08, pebble: 0xff5a1f, seam: 0xffb02e },
+  8: { bg: 0x1a3a22, alt: 0x14301c, shaft: 0x0c2014, pebble: 0x7dff6a, seam: 0xd56bff },
+}
+
 function floorPalette(floor: Floor): { bg: number; alt: number; shaft: number; pebble: number } {
-  if (floor.zone === 2) {
-    const dark = Math.min(0.18, Math.max(0, floor.index - 41) * 0.004)
-    return {
-      bg: shade(0x7a4e1c, -dark),
-      alt: shade(0x684214, -dark),
-      shaft: shade(0x3a2410, -dark),
-      pebble: shade(0xe2b04a, -dark * 0.15),
-    }
-  }
-  if (floor.zone === 3) {
-    const dark = Math.min(0.25, Math.max(0, floor.index - 91) * 0.004)
-    return {
-      bg: shade(0x321c52, -dark),
-      alt: shade(0x261444, -dark),
-      shaft: shade(0x180e2c, -dark),
-      pebble: shade(0x6a48a0, -dark * 0.2),
-    }
-  }
-  const dark = Math.min(0.32, floor.index * 0.007)
+  const base = PALETTE[floor.zone] ?? PALETTE[1]
+  const dark = Math.min(0.28, floor.index * 0.004)
   return {
-    bg: shade(0x7a4e2c, -dark),
-    alt: shade(0x694226, -dark),
-    shaft: shade(0x3d2818, -dark * 0.4),
-    pebble: shade(0x4a301c, -dark * 0.2),
+    bg: shade(base.bg, -dark),
+    alt: shade(base.alt, -dark),
+    shaft: shade(base.shaft, -dark * 0.4),
+    pebble: shade(base.pebble, -dark * 0.15),
   }
 }
 
@@ -170,7 +164,8 @@ function drawFloor(g: Phaser.GameObjects.Graphics, floor: Floor, state: GameStat
 
   const prev = state.floors.find((f) => f.index === floor.index - 1)
   const seam = !prev || prev.zone !== floor.zone
-  g.fillStyle(seam && floor.zone === 2 ? 0xe2b02a : seam && floor.zone === 3 ? 0xc86bff : 0x1a120c, seam ? 0.9 : 0.28)
+  const seamColor = (PALETTE[floor.zone] ?? PALETTE[1]).seam
+  g.fillStyle(seam ? seamColor : 0x1a120c, seam ? 0.9 : 0.28)
   g.fillRect(0, y, W, seam ? 4 : 2)
 
   for (let n = 0; n < 5; n++) {
@@ -190,6 +185,34 @@ function drawFloor(g: Phaser.GameObjects.Graphics, floor: Floor, state: GameStat
     g.fillTriangle(100, y + 40, 106, y + 28, 112, y + 40)
     g.fillStyle(0x7cf0ff, 0.4)
     g.fillTriangle(200, y + 50, 206, y + 36, 212, y + 50)
+  }
+  if (floor.zone === 4) {
+    g.fillStyle(0x7ecbff, 0.7)
+    g.fillTriangle(120, y + 46, 128, y + 24, 136, y + 46)
+    g.fillStyle(0xb388ff, 0.7)
+    g.fillTriangle(210, y + 50, 218, y + 30, 226, y + 50)
+  }
+  if (floor.zone === 5) {
+    g.fillStyle(0xe6d3b0, 0.8)
+    g.fillRect(130, y + 36, 22, 6)
+    g.fillRect(150, y + 30, 4, 14)
+  }
+  if (floor.zone === 6) {
+    g.fillStyle(0xf4fbff, 0.55)
+    g.fillRect(110, y + 18, 16, 10)
+    g.fillRect(200, y + 40, 20, 8)
+  }
+  if (floor.zone === 7) {
+    g.fillStyle(0xff5a1f, 0.55)
+    g.fillRect(100, y + 44, 28, 4)
+    g.fillStyle(0xffd23a, 0.7)
+    g.fillRect(180, y + 22, 10, 10)
+  }
+  if (floor.zone === 8) {
+    g.fillStyle(0x7dff6a, 0.55)
+    g.fillCircle(130, y + 28, 6)
+    g.fillStyle(0xd56bff, 0.6)
+    g.fillCircle(220, y + 46, 5)
   }
 
   g.fillStyle(pal.shaft, 1)
