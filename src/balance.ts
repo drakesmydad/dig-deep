@@ -6,7 +6,7 @@
 export const W = 390
 export const H = 844
 export const HUD_H = 56
-export const PANEL_H = 268
+export const PANEL_H = 318
 export const SURFACE_H = 168
 export const FLOOR_H = 76
 export const BLOCK = 56
@@ -22,7 +22,9 @@ export const GOLD_DEPTH = 420
 export const GEM_DEPTH = 920
 export const MAX_DEPTH = 1500
 export const TWO_HOURS = 2 * 60 * 60 * 1000
-export const MINER_SWING_MS = 1200
+export const MINER_SPEED_MS = [1200, 1000, 850, 700, 600, 500]
+export const MINER_SWING_MS = MINER_SPEED_MS[0]
+export const SPEED_COSTS = [2400, 6200, 13000, 26000, 50000]
 export const MAX_MINERS = 6
 
 export const GOLD_COST = 3200
@@ -56,6 +58,7 @@ export interface GameState {
   bagLevel: number
   bag: BagItem[]
   miners: number
+  minerSpeed: number
   elevator: number
   zone: ZoneId
   floors: Floor[]
@@ -113,6 +116,12 @@ export function minerDamage(pickLevel: number): number {
   return Math.max(1, Math.round(pickPower(pickLevel) * 0.5))
 }
 
+/** Gap between swings for every hired miner. Level 0 is the base 1.2s. */
+export function minerSwingMs(level: number): number {
+  const i = clamp(Math.floor(level), 0, MINER_SPEED_MS.length - 1)
+  return MINER_SPEED_MS[i]
+}
+
 export function pickCap(zone: ZoneId): number {
   if (zone === 1) return 4
   if (zone === 2) return 6
@@ -123,6 +132,12 @@ export function minerCap(zone: ZoneId): number {
   if (zone === 1) return 2
   if (zone === 2) return 4
   return MAX_MINERS
+}
+
+export function speedCap(zone: ZoneId): number {
+  if (zone === 1) return 2
+  if (zone === 2) return 4
+  return MINER_SPEED_MS.length - 1
 }
 
 export function elevCap(zone: ZoneId): number {
@@ -137,7 +152,7 @@ export function bagLevelCap(zone: ZoneId): number {
   return BAGS.length - 1
 }
 
-export type Lock = 'buy' | 'later' | 'max'
+export type Lock = 'buy' | 'later' | 'max' | 'need'
 
 export function pickLock(level: number, zone: ZoneId): Lock {
   if (level >= PICKS.length) return 'max'
@@ -148,6 +163,13 @@ export function pickLock(level: number, zone: ZoneId): Lock {
 export function minerLock(count: number, zone: ZoneId): Lock {
   if (count >= MAX_MINERS) return 'max'
   if (count >= minerCap(zone)) return 'later'
+  return 'buy'
+}
+
+export function speedLock(level: number, miners: number, zone: ZoneId): Lock {
+  if (level >= MINER_SPEED_MS.length - 1) return 'max'
+  if (miners < 1) return 'need'
+  if (level >= speedCap(zone)) return 'later'
   return 'buy'
 }
 
@@ -171,6 +193,16 @@ export function nextPickCost(level: number, zone: ZoneId): number | null {
 export function nextMinerCost(count: number, zone: ZoneId): number | null {
   if (minerLock(count, zone) !== 'buy') return null
   return MINER_COSTS[count]
+}
+
+export function nextSpeedCost(level: number, miners: number, zone: ZoneId): number | null {
+  if (speedLock(level, miners, zone) !== 'buy') return null
+  return SPEED_COSTS[level]
+}
+
+export function speedSticker(level: number): number | null {
+  if (level < 0 || level >= SPEED_COSTS.length) return null
+  return SPEED_COSTS[level]
 }
 
 export function nextElevCost(level: number, zone: ZoneId): number | null {

@@ -28,7 +28,6 @@ import {
   HUD_H,
   KIND_TINT,
   MARGIN,
-  MINER_SWING_MS,
   SHAFT_W,
   SURFACE_H,
   W,
@@ -46,11 +45,14 @@ import {
   formatMoney,
   minerDamage,
   minerLock,
+  minerSwingMs,
   nextBagCost,
   nextElevCost,
   nextMinerCost,
   nextPickCost,
   pickLock,
+  speedLock,
+  speedSticker,
 } from './balance'
 import {
   applyOffline,
@@ -72,6 +74,7 @@ import {
   tryBuyElevator,
   tryBuyMiner,
   tryBuyPick,
+  tryBuySpeed,
   tryUnlock,
   type OfflineReport,
 } from './logic'
@@ -106,11 +109,12 @@ interface MinerSprite {
   swinging: boolean
 }
 
-type RowId = 'pick' | 'miner' | 'elev' | 'bag' | 'send'
+type RowId = 'pick' | 'miner' | 'speed' | 'elev' | 'bag' | 'send'
 
 const THEME: Record<RowId, { on: number; edge: number; off: number; edgeOff: number }> = {
   pick: { on: 0xf0a020, edge: 0xc47c08, off: 0x6b5228, edgeOff: 0x463618 },
   miner: { on: 0x3cba4c, edge: 0x248a30, off: 0x2c5c34, edgeOff: 0x1a3c22 },
+  speed: { on: 0xf0c030, edge: 0xc49208, off: 0x6b5820, edgeOff: 0x463c14 },
   elev: { on: 0x3a8eef, edge: 0x1d62b8, off: 0x2c4e78, edgeOff: 0x1a3050 },
   bag: { on: 0x2f9e4a, edge: 0x1d7030, off: 0x2c5c34, edgeOff: 0x1a3c22 },
   send: { on: 0xf0a020, edge: 0xc47c08, off: 0x7a5a30, edgeOff: 0x4a3818 },
@@ -414,7 +418,8 @@ export class GameScene extends Phaser.Scene {
 
     this.rows.pick = this.makeRow('pick', ROW_X, ROWS_Y[0], ROW_W, ROW_H, 'icon-pick')
     this.rows.miner = this.makeRow('miner', ROW_X, ROWS_Y[1], ROW_W, ROW_H, 'icon-miner')
-    this.rows.elev = this.makeRow('elev', ROW_X, ROWS_Y[2], ROW_W, ROW_H, 'icon-elev')
+    this.rows.speed = this.makeRow('speed', ROW_X, ROWS_Y[2], ROW_W, ROW_H, 'icon-speed')
+    this.rows.elev = this.makeRow('elev', ROW_X, ROWS_Y[3], ROW_W, ROW_H, 'icon-elev')
     this.rows.bag = this.makeRow('bag', BAG_BTN.x, BAG_BTN.y, BAG_BTN.w, BAG_BTN.h, 'icon-bag')
     this.rows.send = this.makeRow('send', SEND_BTN.x, SEND_BTN.y, SEND_BTN.w, SEND_BTN.h, 'icon-up')
     this.sellHint = this.text(SEND_BTN.x + SEND_BTN.w / 2, SEND_BTN.y - 4, 'TAP TO SELL', 8, '#fff6d0', 0.5, 1)
@@ -696,6 +701,13 @@ export class GameScene extends Phaser.Scene {
     this.paintUpgrade('pick', `PICKAXE LV ${this.state.pickaxe}`, pickLock(this.state.pickaxe, this.state.zone), priceOfPick(this.state))
     const minerTitle = this.state.miners === 0 ? 'HIRE MINER' : `MINERS X${this.state.miners}`
     this.paintUpgrade('miner', minerTitle, minerLock(this.state.miners, this.state.zone), priceOfMiner(this.state))
+    const speedTitle = this.state.minerSpeed === 0 ? 'SPEED' : `SPEED LV ${this.state.minerSpeed}`
+    this.paintUpgrade(
+      'speed',
+      speedTitle,
+      speedLock(this.state.minerSpeed, this.state.miners, this.state.zone),
+      speedSticker(this.state.minerSpeed),
+    )
     const elevTitle = this.state.elevator === 0 ? 'ELEVATOR' : `ELEVATOR LV ${this.state.elevator}`
     this.paintUpgrade('elev', elevTitle, elevLock(this.state.elevator, this.state.zone), priceOfElev(this.state))
 
@@ -736,7 +748,7 @@ export class GameScene extends Phaser.Scene {
     this.ensureActors()
   }
 
-  private paintUpgrade(id: RowId, title: string, lock: 'buy' | 'later' | 'max', cost: number | null): void {
+  private paintUpgrade(id: RowId, title: string, lock: 'buy' | 'later' | 'max' | 'need', cost: number | null): void {
     const hot = lock === 'buy' && cost != null && this.state.cash >= cost
     this.paintPlate(this.rows[id], id, hot)
     this.rows[id].title.setText(title)
@@ -763,8 +775,9 @@ export class GameScene extends Phaser.Scene {
     this.minerAcc.length = this.state.miners
     for (let m = 0; m < this.state.miners; m++) {
       this.minerAcc[m] += dt
-      if (this.minerAcc[m] < MINER_SWING_MS) continue
-      this.minerAcc[m] -= MINER_SWING_MS
+      const swing = minerSwingMs(this.state.minerSpeed)
+      if (this.minerAcc[m] < swing) continue
+      this.minerAcc[m] -= swing
       const tgt = assignMiners(this.state)[m]
       if (!tgt) continue
       this.applySwing(tgt.floor, tgt.block, 'miner')
@@ -874,23 +887,32 @@ export class GameScene extends Phaser.Scene {
     this.commit()
   }
 
-  private onBuy(id: 'pick' | 'miner' | 'elev' | 'bag'): void {
+  private onBuy(id: 'pick' | 'miner' | 'speed' | 'elev' | 'bag'): void {
     const lock =
       id === 'pick'
         ? pickLock(this.state.pickaxe, this.state.zone)
         : id === 'miner'
           ? minerLock(this.state.miners, this.state.zone)
-          : id === 'elev'
-            ? elevLock(this.state.elevator, this.state.zone)
-            : bagLock(this.state.bagLevel, this.state.zone)
+          : id === 'speed'
+            ? speedLock(this.state.minerSpeed, this.state.miners, this.state.zone)
+            : id === 'elev'
+              ? elevLock(this.state.elevator, this.state.zone)
+              : bagLock(this.state.bagLevel, this.state.zone)
     const cost =
       id === 'pick'
         ? nextPickCost(this.state.pickaxe, this.state.zone)
         : id === 'miner'
           ? nextMinerCost(this.state.miners, this.state.zone)
-          : id === 'elev'
-            ? nextElevCost(this.state.elevator, this.state.zone)
-            : nextBagCost(this.state.bagLevel, this.state.zone)
+          : id === 'speed'
+            ? speedSticker(this.state.minerSpeed)
+            : id === 'elev'
+              ? nextElevCost(this.state.elevator, this.state.zone)
+              : nextBagCost(this.state.bagLevel, this.state.zone)
+    if (lock === 'need') {
+      this.juice.floater(this.rowCenter(id).x, this.rowCenter(id).y - 16, 'HIRE A MINER', '#ffd0a8', false, true)
+      this.nudge(id)
+      return
+    }
     if (lock === 'later') {
       this.juice.floater(this.rowCenter(id).x, this.rowCenter(id).y - 16, laterHint(this.state.zone), '#ffd0a8', false, true)
       this.nudge(id)
@@ -905,9 +927,11 @@ export class GameScene extends Phaser.Scene {
         ? tryBuyPick(this.state)
         : id === 'miner'
           ? tryBuyMiner(this.state)
-          : id === 'elev'
-            ? tryBuyElevator(this.state)
-            : tryBuyBag(this.state)
+          : id === 'speed'
+            ? tryBuySpeed(this.state)
+            : id === 'elev'
+              ? tryBuyElevator(this.state)
+              : tryBuyBag(this.state)
     if (!ok) {
       this.juice.floater(
         this.rowCenter(id).x,
@@ -920,7 +944,8 @@ export class GameScene extends Phaser.Scene {
       this.nudge(id)
       return
     }
-    const msg = id === 'pick' ? 'POWER UP' : id === 'miner' ? 'MINER HIRED' : id === 'elev' ? 'ELEVATOR' : 'BAG UP'
+    const msg =
+      id === 'pick' ? 'POWER UP' : id === 'miner' ? 'MINER HIRED' : id === 'speed' ? 'FASTER CREW' : id === 'elev' ? 'ELEVATOR' : 'BAG UP'
     const at = this.rowCenter(id)
     this.juice.floater(at.x, at.y - 20, msg, '#fff6d0', true, true)
     this.popText(this.hudCash)
@@ -952,7 +977,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private onShop(): void {
-    const hot = (['pick', 'miner', 'elev', 'bag'] as const).find((id) => this.rows[id].hot)
+    const hot = (['pick', 'miner', 'speed', 'elev', 'bag'] as const).find((id) => this.rows[id].hot)
     if (hot) {
       this.juice.floater(W / 2, GOAL_Y - 28, 'TAP A GLOWING ONE', '#fff6d0', false, true)
       this.nudge(hot)
@@ -1103,12 +1128,12 @@ export class GameScene extends Phaser.Scene {
   private activate(id: string): void {
     if (id === 'gear') this.openSettings()
     else if (id === 'send') this.onSend('player')
-    else if (id === 'pick' || id === 'miner' || id === 'elev' || id === 'bag') this.onBuy(id)
+    else if (id === 'pick' || id === 'miner' || id === 'speed' || id === 'elev' || id === 'bag') this.onBuy(id)
   }
 
   private hitUi(x: number, y: number): string | null {
     if (contains(GEAR, x, y)) return 'gear'
-    const order = ['send', 'bag', 'elev', 'miner', 'pick']
+    const order = ['send', 'bag', 'elev', 'speed', 'miner', 'pick']
     for (const id of order) {
       if (contains(this.hits[id], x, y)) return id
     }
@@ -1208,10 +1233,11 @@ export class GameScene extends Phaser.Scene {
   private swingPick(miner: MinerSprite): void {
     if (miner.swinging) return
     miner.swinging = true
+    const duration = Math.max(36, Math.round((minerSwingMs(this.state.minerSpeed) / 1200) * 80))
     this.tweens.add({
       targets: miner.pick,
       rotation: 0.75,
-      duration: 80,
+      duration,
       yoyo: true,
       ease: 'Quad.easeOut',
       onComplete: () => {

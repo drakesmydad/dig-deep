@@ -16,10 +16,10 @@ export const GEAR: Rect = { x: 346, y: 11, w: 34, h: 34 }
 export const ROW_X = 8
 export const ROW_W = 374
 export const ROW_H = 44
-export const ROWS_Y = [PANEL_TOP + 34, PANEL_TOP + 84, PANEL_TOP + 134]
+export const ROWS_Y = [PANEL_TOP + 34, PANEL_TOP + 84, PANEL_TOP + 134, PANEL_TOP + 184]
 
-export const BAG_BTN: Rect = { x: 8, y: PANEL_TOP + 188, w: 168, h: 64 }
-export const SEND_BTN: Rect = { x: 184, y: PANEL_TOP + 188, w: 198, h: 64 }
+export const BAG_BTN: Rect = { x: 8, y: PANEL_TOP + 238, w: 168, h: 64 }
+export const SEND_BTN: Rect = { x: 184, y: PANEL_TOP + 238, w: 198, h: 64 }
 
 export const GOAL_Y = PANEL_TOP + 12
 

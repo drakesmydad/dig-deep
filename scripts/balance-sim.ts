@@ -2,12 +2,13 @@ import {
   bagCapacity,
   elevInterval,
   minerDamage,
-  MINER_SWING_MS,
+  minerSwingMs,
   mulberry32,
   nextBagCost,
   nextElevCost,
   nextMinerCost,
   nextPickCost,
+  nextSpeedCost,
   type GameState,
 } from '../src/balance'
 import {
@@ -24,6 +25,7 @@ import {
   tryBuyElevator,
   tryBuyMiner,
   tryBuyPick,
+  tryBuySpeed,
   tryUnlock,
 } from '../src/logic'
 
@@ -37,6 +39,8 @@ function cheapest(state: GameState): boolean {
   if (miner != null) options.push({ cost: miner, buy: () => tryBuyMiner(state) })
   const elev = nextElevCost(state.elevator, state.zone)
   if (elev != null) options.push({ cost: elev, buy: () => tryBuyElevator(state) })
+  const speed = nextSpeedCost(state.minerSpeed, state.miners, state.zone)
+  if (speed != null) options.push({ cost: speed, buy: () => tryBuySpeed(state) })
   options.sort((a, b) => a.cost - b.cost)
   if (options.length > 0 && state.cash >= options[0].cost) return options[0].buy()
   return false
@@ -55,8 +59,9 @@ function deepest(state: GameState): { floor: number; block: number } | null {
 function advance(state: GameState, acc: { miner: number; elev: number }, ms: number): void {
   acc.miner += ms
   acc.elev += ms
-  while (acc.miner >= MINER_SWING_MS) {
-    acc.miner -= MINER_SWING_MS
+  const swing = minerSwingMs(state.minerSpeed)
+  while (acc.miner >= swing) {
+    acc.miner -= swing
     for (const tgt of assignMiners(state)) {
       if (tgt) swingAt(state, tgt.floor, tgt.block, minerDamage(state.pickaxe))
     }
@@ -149,7 +154,7 @@ function summarize(label: string, taps: number, seeds: number[]): void {
   const grinds = runs.reduce((s, r) => s + r.marks.grinds, 0)
   const mid = Math.floor(cash.length / 2)
   console.log(
-    `${label} taps=${taps}  pick ${sec(avg((m) => m.pick))}  miner ${sec(avg((m) => m.miner))}  elev ${sec(avg((m) => m.elev))}  gate ${sec(avg((m) => m.gate))}  gold ${sec(avg((m) => m.gold))} (${sec(times[0] ?? -1)}–${sec(times[times.length - 1] ?? -1)})  cash $${cash[0] ?? '—'}-$${cash[mid] ?? '—'}-$${cash[cash.length - 1] ?? '—'}  grinds ${grinds}  kit pick${runs[0].state.pickaxe} miners${runs[0].state.miners} elev${runs[0].state.elevator} bag${runs[0].state.bagLevel} earned $${runs[0].state.totalEarned}`,
+    `${label} taps=${taps}  pick ${sec(avg((m) => m.pick))}  miner ${sec(avg((m) => m.miner))}  elev ${sec(avg((m) => m.elev))}  gate ${sec(avg((m) => m.gate))}  gold ${sec(avg((m) => m.gold))} (${sec(times[0] ?? -1)}–${sec(times[times.length - 1] ?? -1)})  cash $${cash[0] ?? '—'}-$${cash[mid] ?? '—'}-$${cash[cash.length - 1] ?? '—'}  grinds ${grinds}  kit pick${runs[0].state.pickaxe} miners${runs[0].state.miners} spd${runs[0].state.minerSpeed} elev${runs[0].state.elevator} bag${runs[0].state.bagLevel} earned $${runs[0].state.totalEarned}`,
   )
   const sample = runs[0]
   if (sample.state.miners > 0) {

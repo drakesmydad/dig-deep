@@ -14,7 +14,7 @@ import {
   MAX_DEPTH,
   MAX_MINERS,
   METERS,
-  MINER_SWING_MS,
+  MINER_SPEED_MS,
   PICKS,
   TWO_HOURS,
   bagCapacity,
@@ -29,6 +29,8 @@ import {
   nextPickCost,
   pickCap,
   minerDamage,
+  minerSwingMs,
+  nextSpeedCost,
   pickPower,
   zoneForDepth,
 } from './balance'
@@ -99,6 +101,7 @@ export function newGame(now: number): GameState {
     bagLevel: 0,
     bag: [],
     miners: 0,
+    minerSpeed: 0,
     elevator: 0,
     zone: 1,
     floors: [makeFloor(0, 1, rng)],
@@ -130,6 +133,12 @@ export function gateInfo(state: GameState): Gate | null {
   return null
 }
 
+function refillFace(floor: Floor): void {
+  const made = makeFloor(floor.index, floor.zone, rng)
+  for (const block of made.blocks) block.value = Math.round(block.value * 1.5)
+  floor.blocks = made.blocks
+}
+
 function openNext(state: GameState): 'opened' | 'refilled' | 'gate' | 'busy' {
   const last = state.floors[state.floors.length - 1]
   if (!last || last.blocks.some((b) => b.hp > 0)) return 'busy'
@@ -137,9 +146,7 @@ function openNext(state: GameState): 'opened' | 'refilled' | 'gate' | 'busy' {
   if (gate) {
     // Short of the unlock price, the face grows back richer instead of going blank.
     if (state.cash + bagValue(state) < gate.cost) {
-      const made = makeFloor(last.index, last.zone, rng)
-      for (const block of made.blocks) block.value = Math.round(block.value * 1.5)
-      last.blocks = made.blocks
+      refillFace(last)
       return 'refilled'
     }
     return 'gate'
@@ -243,6 +250,12 @@ export function tryBuyMiner(state: GameState): boolean {
   return true
 }
 
+export function tryBuySpeed(state: GameState): boolean {
+  if (!spend(state, nextSpeedCost(state.minerSpeed, state.miners, state.zone))) return false
+  state.minerSpeed += 1
+  return true
+}
+
 export function tryBuyElevator(state: GameState): boolean {
   if (!spend(state, nextElevCost(state.elevator, state.zone))) return false
   state.elevator += 1
@@ -263,10 +276,7 @@ export function tryUnlock(state: GameState): 'ok' | 'poor' | 'no' {
 export function grindSeam(state: GameState): boolean {
   const gate = gateInfo(state)
   if (!gate || state.cash >= gate.cost) return false
-  const last = state.floors[state.floors.length - 1]
-  const made = makeFloor(last.index, last.zone, rng)
-  for (const block of made.blocks) block.value = Math.round(block.value * 1.5)
-  last.blocks = made.blocks
+  refillFace(state.floors[state.floors.length - 1])
   return true
 }
 
@@ -354,9 +364,11 @@ export function applyOffline(state: GameState, now: number): OfflineReport {
   let idle = 0
   let elevAcc = 0
   const interval = elevInterval(state.elevator)
-  const steps = Math.ceil(budget / MINER_SWING_MS)
+  const swing = minerSwingMs(state.minerSpeed)
+  const steps = Math.ceil(budget / swing)
 
   for (let s = 0; s < steps; s++) {
+    grindSeam(state)
     const targets = assignMiners(state)
     let acted = 0
     for (const tgt of targets) {
@@ -365,7 +377,7 @@ export function applyOffline(state: GameState, now: number): OfflineReport {
       if (res.result === 'hit' || res.result === 'break') acted += 1
       if (res.result === 'break') report.blocks += 1
     }
-    elevAcc += MINER_SWING_MS
+    elevAcc += swing
     if (interval > 0 && elevAcc >= interval) {
       elevAcc -= interval
       freshCash += sellFresh(state, oldItems)
@@ -484,6 +496,7 @@ function sanitize(raw: unknown): GameState | null {
     bagLevel,
     bag,
     miners: clampInt(s.miners, 0, MAX_MINERS),
+    minerSpeed: clampInt(s.minerSpeed, 0, MINER_SPEED_MS.length - 1),
     elevator: clampInt(s.elevator, 0, ELEV.length - 1),
     zone,
     floors,

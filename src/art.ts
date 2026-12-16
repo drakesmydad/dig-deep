@@ -296,6 +296,16 @@ export function buildArt(scene: Phaser.Scene): void {
     px(ctx, 17, 26, 5, 4, '#2a3a55')
   })
 
+  make(scene, 'icon-speed', 32, 32, (ctx) => {
+    px(ctx, 4, 6, 12, 8, '#f2c14e')
+    px(ctx, 14, 7, 4, 4, '#fff6c2')
+    px(ctx, 5, 14, 10, 5, '#f1c3a0')
+    px(ctx, 3, 19, 14, 7, '#2f6fbe')
+    px(ctx, 20, 8, 8, 2, '#ffe566')
+    px(ctx, 22, 13, 8, 2, '#ffe566')
+    px(ctx, 24, 18, 6, 2, '#fff6c2')
+  })
+
   make(scene, 'icon-elev', 32, 32, (ctx) => {
     px(ctx, 15, 2, 2, 6, '#6a6258')
     px(ctx, 8, 8, 16, 18, '#9aa3b0')
