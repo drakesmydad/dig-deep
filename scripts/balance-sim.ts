@@ -1,4 +1,6 @@
 import {
+  GATES,
+  METERS,
   bagCapacity,
   elevInterval,
   makeFloor,
@@ -6,6 +8,7 @@ import {
   minerSwingMs,
   mulberry32,
   zoneMul,
+  type ZoneId,
   nextBagCost,
   nextElevCost,
   nextMinerCost,
@@ -192,7 +195,7 @@ function park(cash: number, ore: number) {
   setRng(mulberry32(11))
   const state = newGame(0)
   state.floors = []
-  for (let i = 0; i <= 40; i++) {
+  for (let i = 0; i <= 41; i++) {
     const floor = makeFloor(i, 1, mulberry32(i + 9))
     for (const block of floor.blocks) block.hp = 0
     state.floors.push(floor)
@@ -210,7 +213,7 @@ function gateChecks(): void {
   if (tryUnlock(covered) !== 'poor' || covered.zone !== 1 || covered.cash !== 800) {
     throw new Error('unlock spent or opened while cash was short')
   }
-  if (covered.floors[40].blocks.some((block) => block.hp > 0)) throw new Error('seam regrew while the bag covers the gate')
+  if (covered.floors[41].blocks.some((block) => block.hp > 0)) throw new Error('seam regrew while the bag covers the gate')
   sellBag(covered)
   if (covered.zone !== 1) throw new Error('selling the bag bought the gate')
   if (gateButtonText(covered) !== 'UNLOCK  $3,200') throw new Error(`after sell: ${gateButtonText(covered)}`)
@@ -222,7 +225,7 @@ function gateChecks(): void {
   if (tryUnlock(short) !== 'poor' || short.zone !== 1) throw new Error('short wallet unlocked')
   const need = gateButtonText(short)
   if (!need?.startsWith('NEED')) throw new Error(`short label: ${need}`)
-  if (!grindSeam(short) || !short.floors[40].blocks.some((block) => block.hp > 0)) {
+  if (!grindSeam(short) || !short.floors[41].blocks.some((block) => block.hp > 0)) {
     throw new Error('cash + bag short did not regrow the seam')
   }
 
@@ -319,8 +322,9 @@ function wallChecks(): void {
   digCrew(parked, 400)
   if (parked.zone !== 3) throw new Error('fresh shaft bought crystal on its own')
   if (shownDepth(parked) > 1520) throw new Error(`fresh shaft reached ${shownDepth(parked)}`)
-  const passed = parked.floors.some((floor) => (floor.index + 1) * 10 >= 1520)
-  if (passed || parked.extraDepth > 0) throw new Error('a floor exists below the crystal gate')
+  const parkedLast = parked.floors[parked.floors.length - 1]
+  const parkedShaft = (parkedLast.index + 1) * 10 + parked.extraDepth
+  if (parkedShaft > 1520) throw new Error(`fresh shaft stepped past the crystal gate to ${parkedShaft}`)
 
   const mem = new Map<string, string>()
   Object.defineProperty(globalThis, 'localStorage', {
@@ -345,10 +349,132 @@ function wallChecks(): void {
   console.log('wall checks: 2000m crystal gate stays locked until paid; fresh dig stops at 1520m')
 }
 
+function clearFace(state: GameState): void {
+  const index = state.floors[state.floors.length - 1].index
+  for (let i = 0; i < 5; i++) {
+    if (state.bag.length >= bagCapacity(state.bagLevel)) sellBag(state)
+    const block = state.floors.find((floor) => floor.index === index)?.blocks[i]
+    if (!block || block.hp <= 0) continue
+    const swung = swingAt(state, index, i, 1_000_000)
+    if (swung.result === 'bagfull') {
+      sellBag(state)
+      swingAt(state, index, i, 1_000_000)
+    }
+  }
+}
+
+function atDepth(zone: ZoneId, depth: number, cash: number): GameState {
+  const lastIndex = depth / METERS - 1
+  setRng(mulberry32(4))
+  const state = newGame(0)
+  state.floors = []
+  for (let i = 0; i <= lastIndex; i++) {
+    const floorZone: ZoneId =
+      i >= 599 ? 8 : i >= 449 ? 7 : i >= 329 ? 6 : i >= 229 ? 5 : i >= 151 ? 4 : i >= 91 ? 3 : i >= 41 ? 2 : 1
+    const floor = makeFloor(i, floorZone, mulberry32(i + 17))
+    for (const block of floor.blocks) block.hp = 0
+    state.floors.push(floor)
+  }
+  state.zone = zone
+  state.cash = cash
+  state.pickaxe = 8
+  state.bagLevel = 5
+  state.totalDug = 4000
+  state.totalEarned = 300000
+  state.floors[lastIndex] = makeFloor(lastIndex, zone, mulberry32(99))
+  return state
+}
+
+function boundaryChecks(): void {
+  for (const gate of GATES) {
+    const prev = (gate.zone - 1) as ZoneId
+    const approach = gate.depth - METERS
+    const state = atDepth(prev, approach, 0)
+    if (shownDepth(state) !== approach) throw new Error(`${gate.title} started at ${shownDepth(state)}`)
+    if (gateInfo(state)) throw new Error(`${gate.title} appeared 10m early`)
+    clearFace(state)
+    if (shownDepth(state) !== gate.depth) throw new Error(`${gate.title} landed on ${shownDepth(state)}`)
+    if (gateInfo(state)?.title !== gate.title || state.zone !== prev) {
+      throw new Error(`${gate.title} card ${gateInfo(state)?.title} zone ${state.zone}`)
+    }
+    state.bag = []
+    const need = gateButtonText(state)
+    if (!need?.startsWith('NEED')) throw new Error(`${gate.title} short label ${need}`)
+    clearFace(state)
+    if (shownDepth(state) !== gate.depth || state.zone !== prev) {
+      throw new Error(`${gate.title} slipped to ${shownDepth(state)} zone ${state.zone}`)
+    }
+    state.cash = gate.cost
+    state.bag = []
+    clearFace(state)
+    if (!gateButtonText(state)?.startsWith('UNLOCK')) throw new Error(`${gate.title} unlock label ${gateButtonText(state)}`)
+    const opened = tryUnlock(state)
+    const zoneAfter: number = state.zone
+    if (opened !== 'ok' || zoneAfter !== gate.zone) throw new Error(`${gate.title} paid ${opened} zone ${zoneAfter}`)
+    if (shownDepth(state) < gate.depth) throw new Error(`${gate.title} rewound to ${shownDepth(state)}`)
+    const following = GATES.find((entry) => entry.zone === ((gate.zone + 1) as ZoneId))
+    if (following && shownDepth(state) >= following.depth) {
+      throw new Error(`${gate.title} skipped ahead to ${shownDepth(state)}`)
+    }
+    if (state.floors[state.floors.length - 1].zone !== gate.zone) {
+      throw new Error(`${gate.title} opened zone ${state.floors[state.floors.length - 1].zone}`)
+    }
+  }
+
+  const climbed = atDepth(4, 2000, 0)
+  let steps = 0
+  while (climbed.zone === 4 && shownDepth(climbed) < 2300 && steps < 40) {
+    clearFace(climbed)
+    steps += 1
+  }
+  if (shownDepth(climbed) !== 2300 || gateInfo(climbed)?.title !== 'FOSSIL RUINS' || climbed.zone !== 4) {
+    throw new Error(`crystal at 2000m stopped at ${shownDepth(climbed)} ${gateInfo(climbed)?.title}`)
+  }
+
+  const carried = atDepth(4, 1500, 0)
+  carried.extraDepth = 500
+  carried.floors[149] = makeFloor(149, 4, mulberry32(7))
+  steps = 0
+  while (carried.zone === 4 && shownDepth(carried) < 2300 && steps < 120) {
+    clearFace(carried)
+    steps += 1
+  }
+  if (shownDepth(carried) !== 2300 || gateInfo(carried)?.title !== 'FOSSIL RUINS' || carried.zone !== 4) {
+    throw new Error(`extra depth from 2000m stopped at ${shownDepth(carried)} after ${steps}`)
+  }
+  clearFace(carried)
+  if (shownDepth(carried) !== 2300) throw new Error(`extra depth walked past fossil to ${shownDepth(carried)}`)
+
+  const offline = atDepth(4, 2290, 0)
+  offline.miners = 6
+  offline.minerSpeed = 5
+  offline.elevator = 3
+  offline.lastTick = 0
+  applyOffline(offline, 2 * 60 * 60 * 1000)
+  if (offline.zone !== 4 || shownDepth(offline) !== 2300 || gateInfo(offline)?.title !== 'FOSSIL RUINS') {
+    throw new Error(`offline from 2290m ended at ${shownDepth(offline)} zone ${offline.zone}`)
+  }
+
+  const resume = atDepth(4, 2290, 5000)
+  const keepHp = resume.floors[resume.floors.length - 1].blocks.map((block) => block.hp)
+  localStorage.setItem('digdeep.v1', JSON.stringify(resume))
+  const loaded = loadGame(resume.lastTick)
+  const loadedHp = loaded.state.floors[loaded.state.floors.length - 1].blocks.map((block) => block.hp)
+  if (shownDepth(loaded.state) !== 2290 || loaded.state.zone !== 4 || loadedHp.some((hp, i) => hp !== keepHp[i])) {
+    throw new Error(`2290m save resumed at ${shownDepth(loaded.state)} zone ${loaded.state.zone}`)
+  }
+  clearFace(loaded.state)
+  if (shownDepth(loaded.state) !== 2300 || gateInfo(loaded.state)?.title !== 'FOSSIL RUINS' || loaded.state.zone !== 4) {
+    throw new Error(`resumed dig landed on ${shownDepth(loaded.state)} ${gateInfo(loaded.state)?.title}`)
+  }
+  console.log('boundary checks: every gate is reached from 10m above and not one floor early')
+}
+
 const seeds = [1, 2, 3, 4, 5, 6, 7, 8]
 for (const taps of [2.4, 3.0, 3.6]) summarize('eager', taps, seeds)
 gateChecks()
 wallChecks()
+boundaryChecks()
 
 function median(vals: number[]): number {
   const ok = vals.filter((n) => n >= 0).sort((a, b) => a - b)

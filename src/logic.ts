@@ -26,7 +26,6 @@ import {
   nextPickCost,
   pickCap,
   blocksShaft,
-  isEventBlock,
   minerDamage,
   minerSwingMs,
   nextSpeedCost,
@@ -127,21 +126,29 @@ function shaftDepth(state: GameState): number {
   return (last.index + 1) * METERS + state.extraDepth
 }
 
-/** Depth the next new floor would claim. This is the line a locked gate holds. */
-function frontierNext(state: GameState): number {
-  const last = state.floors[state.floors.length - 1]
-  if (!last) return METERS
-  return (last.index + 2) * METERS + state.extraDepth
-}
-
 function faceBlocksShaft(state: GameState): boolean {
   const last = state.floors[state.floors.length - 1]
   return !last || last.blocks.some((block) => blocksShaft(block))
 }
 
-/** The unpaid gate the shaft has reached, whether or not the face still has rock. */
+/** Depth the next opened floor would display, after spending one step of extra depth. */
+function landingDepth(state: GameState): number {
+  const last = state.floors[state.floors.length - 1]
+  if (!last) return METERS
+  const extraAfter = state.extraDepth >= METERS ? state.extraDepth - METERS : state.extraDepth
+  return (last.index + 2) * METERS + extraAfter
+}
+
+function nextUnpaid(state: GameState): (typeof GATES)[number] | null {
+  return GATES.find((gate) => state.zone < gate.zone) ?? null
+}
+
+/**
+ * The unpaid gate this shaft is standing on.
+ * 2,290m is still above Fossil Ruins. The gate begins at 2,300m, not one floor early.
+ */
 function reachedGate(state: GameState): (typeof GATES)[number] | null {
-  const depth = frontierNext(state)
+  const depth = shaftDepth(state)
   return GATES.find((gate) => state.zone < gate.zone && depth >= gate.depth) ?? null
 }
 
@@ -223,9 +230,18 @@ export function gateButtonText(state: GameState): string | null {
 function openNext(state: GameState): 'opened' | 'refilled' | 'gate' | 'busy' {
   const last = state.floors[state.floors.length - 1]
   if (!last || last.blocks.some((b) => blocksShaft(b))) return 'busy'
-  // Crew, the player, and offline progress all arrive here. An unpaid gate
-  // stops the shaft even when the save was already deeper than the catalog depth.
-  if (reachedGate(state)) {
+  const unpaid = nextUnpaid(state)
+  const shaft = shaftDepth(state)
+  const landing = landingDepth(state)
+  // Already on the gate, or this step would jump over it. Hold the face.
+  if (unpaid && (shaft >= unpaid.depth || landing > unpaid.depth)) {
+    if (reconcileGate(state)) return 'refilled'
+    return 'gate'
+  }
+  // The next 10m lands on the gate itself. Step onto that depth and show the card.
+  // Do not bury it under another rock floor, and do not stop 10m short.
+  if (unpaid && landing === unpaid.depth && shaft < unpaid.depth) {
+    state.extraDepth += METERS
     if (reconcileGate(state)) return 'refilled'
     return 'gate'
   }
@@ -547,13 +563,11 @@ function revealReachedGate(state: GameState): void {
   const last = state.floors[state.floors.length - 1]
   if (!next || !last) return
   const shown = shaftDepth(state)
-  // Already past this gate: keep every block and the depth. The card is drawn
-  // at the bottom of the shaft instead of snapping the number back.
-  if (shown >= next.depth) return
-  if (shown + METERS < next.depth) return
-  for (const block of last.blocks) {
-    if (!isEventBlock(block.kind)) block.hp = 0
-  }
+  // Rocks at 2,290m stay. An already-empty face one step above the gate
+  // takes that step, so a stuck save resumes on the gate instead of nowhere.
+  if (shown >= next.depth || faceBlocksShaft(state)) return
+  if (landingDepth(state) !== next.depth) return
+  state.extraDepth += METERS
 }
 
 function isKind(value: unknown): value is BlockKind {
