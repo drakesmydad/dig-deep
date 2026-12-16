@@ -142,16 +142,28 @@ function refillFace(floor: Floor): void {
   floor.blocks = made.blocks
 }
 
+/** Regrow the 1.5x seam when the face is empty and cash plus bag is still short. */
+export function reconcileGate(state: GameState): boolean {
+  const gate = gateInfo(state)
+  if (!gate || state.cash + bagValue(state) >= gate.cost) return false
+  refillFace(state.floors[state.floors.length - 1])
+  return true
+}
+
+export function gateButtonText(state: GameState): string | null {
+  const gate = gateInfo(state)
+  if (!gate) return null
+  if (state.cash >= gate.cost) return `UNLOCK  ${formatMoney(gate.cost)}`
+  if (state.cash + bagValue(state) >= gate.cost) return 'SEND UP ORE'
+  return `NEED  ${formatMoney(gate.cost - state.cash - bagValue(state))}`
+}
+
 function openNext(state: GameState): 'opened' | 'refilled' | 'gate' | 'busy' {
   const last = state.floors[state.floors.length - 1]
   if (!last || last.blocks.some((b) => blocksShaft(b))) return 'busy'
   const gate = gateInfo(state)
   if (gate) {
-    // Short of the unlock price, the face grows back richer instead of going blank.
-    if (state.cash + bagValue(state) < gate.cost) {
-      refillFace(last)
-      return 'refilled'
-    }
+    if (reconcileGate(state)) return 'refilled'
     return 'gate'
   }
   const nextIndex = last.index + 1
@@ -284,12 +296,9 @@ export function tryUnlock(state: GameState): 'ok' | 'poor' | 'no' {
   return 'ok'
 }
 
-/** When the gate is up and the wallet is short, the last floor grows back as a richer seam. */
+/** When the gate is up and cash plus the bag is short, the face grows back richer. */
 export function grindSeam(state: GameState): boolean {
-  const gate = gateInfo(state)
-  if (!gate || state.cash >= gate.cost) return false
-  refillFace(state.floors[state.floors.length - 1])
-  return true
+  return reconcileGate(state)
 }
 
 export function assignMiners(state: GameState): ({ floor: number; block: number } | null)[] {

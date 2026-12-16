@@ -60,6 +60,7 @@ import {
   applyOffline,
   assignMiners,
   bagValue,
+  gateButtonText,
   gateInfo,
   goalText,
   grantCash,
@@ -675,8 +676,7 @@ export class GameScene extends Phaser.Scene {
     this.actorLayer.add(g)
     this.actorLayer.add(this.text(W / 2, y + 22, gate.title, 11, '#fffaf0', 0.5, 0))
     this.actorLayer.add(this.text(W / 2, y + 42, gate.blurb, 8, '#fff3cc', 0.5, 0))
-    const affordable = this.state.cash >= gate.cost
-    const label = affordable ? `UNLOCK  ${formatMoney(gate.cost)}` : `NEED  ${formatMoney(gate.cost - this.state.cash)}`
+    const label = gateButtonText(this.state) ?? ''
     this.gatePrice = this.text(W / 2, btn.y + 14, label, 10, '#3a2410', 0.5, 0, 'none')
     this.actorLayer.add(this.gatePrice)
     this.gateBtn = btn
@@ -734,16 +734,6 @@ export class GameScene extends Phaser.Scene {
     this.rows.bag.title.setText(full ? 'FULL' : `${this.state.bag.length}/${cap}`)
     const bagLabel = bagLockState === 'max' ? 'MAX' : bagLockState === 'later' ? 'LATER' : `+${formatMoney(bagCost ?? 0)}`
     this.rows.bag.price.setText(bagLabel)
-    if (this.gatePrice) {
-      const gate = gateInfo(this.state)
-      if (gate) {
-        const affordable = this.state.cash >= gate.cost
-        this.gatePrice.setText(
-          affordable ? `UNLOCK  ${formatMoney(gate.cost)}` : `NEED  ${formatMoney(gate.cost - this.state.cash)}`,
-        )
-      }
-    }
-
     const sendHot = this.state.bag.length > 0
     this.paintPlate(this.rows.send, 'send', sendHot, full ? 0xffb42a : undefined)
     this.rows.send.title.setText('SEND UP')
@@ -751,14 +741,8 @@ export class GameScene extends Phaser.Scene {
     this.sellHint.setVisible(this.state.totalEarned === 0 && this.state.bag.length >= 4 && !this.modal)
 
     if (this.gatePrice) {
-      const gate = gateInfo(this.state)
-      if (gate) {
-        const label =
-          this.state.cash >= gate.cost
-            ? `UNLOCK  ${formatMoney(gate.cost)}`
-            : `NEED  ${formatMoney(gate.cost - this.state.cash)}`
-        this.gatePrice.setText(label)
-      }
+      const label = gateButtonText(this.state)
+      if (label) this.gatePrice.setText(label)
     }
     this.ensureActors()
   }
@@ -965,14 +949,23 @@ export class GameScene extends Phaser.Scene {
     const at = this.rowCenter(id)
     this.juice.floater(at.x, at.y - 20, msg, '#fff6d0', true, true)
     this.popText(this.hudCash)
+    if (grindSeam(this.state)) {
+      this.rebuildWorld()
+      this.maybeFollow(true)
+    }
     this.refreshUi()
     this.commit()
   }
 
   private onGate(): void {
     const before = gateInfo(this.state)
+    if (!before) return
+    if (this.state.cash < before.cost && this.state.cash + bagValue(this.state) >= before.cost) {
+      this.onSend('player')
+      return
+    }
     const result = tryUnlock(this.state)
-    if (result === 'no' || !before) return
+    if (result === 'no') return
     if (result === 'poor') {
       this.juice.floater(W / 2, HUD_H + 120, 'KEEP DIGGING', '#fff6d0', true, true)
       if (grindSeam(this.state)) {

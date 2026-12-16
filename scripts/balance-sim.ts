@@ -1,6 +1,7 @@
 import {
   bagCapacity,
   elevInterval,
+  makeFloor,
   minerDamage,
   minerSwingMs,
   mulberry32,
@@ -14,6 +15,8 @@ import {
 import {
   applyOffline,
   assignMiners,
+  bagValue,
+  gateButtonText,
   gateInfo,
   grindSeam,
   newGame,
@@ -116,9 +119,14 @@ function run(seed: number, tapsPerSec: number): { t: number; marks: Marks; state
     }
     const tgt = deepest(state)
     if (!tgt) {
+      if (gate && state.bag.length > 0 && state.cash < gate.cost && state.cash + bagValue(state) >= gate.cost) {
+        sellBag(state)
+        t += 450
+        advance(state, acc, 450)
+        continue
+      }
       if (gate) {
-        grindSeam(state)
-        marks.grinds += 1
+        if (grindSeam(state)) marks.grinds += 1
         t += 200
         advance(state, acc, 200)
         continue
@@ -167,6 +175,52 @@ function summarize(label: string, taps: number, seeds: number[]): void {
   }
 }
 
+function park(cash: number, ore: number) {
+  setRng(mulberry32(11))
+  const state = newGame(0)
+  state.floors = []
+  for (let i = 0; i <= 40; i++) {
+    const floor = makeFloor(i, 1, mulberry32(i + 9))
+    for (const block of floor.blocks) block.hp = 0
+    state.floors.push(floor)
+  }
+  state.cash = cash
+  state.bag = ore > 0 ? [{ kind: 'gold', value: ore }] : []
+  state.zone = 1
+  state.totalDug = 80
+  return state
+}
+
+function gateChecks(): void {
+  const covered = park(800, 3000)
+  if (gateButtonText(covered) !== 'SEND UP ORE') throw new Error(`bag covers: ${gateButtonText(covered)}`)
+  if (tryUnlock(covered) !== 'poor' || covered.zone !== 1 || covered.cash !== 800) {
+    throw new Error('unlock spent or opened while cash was short')
+  }
+  if (covered.floors[40].blocks.some((block) => block.hp > 0)) throw new Error('seam regrew while the bag covers the gate')
+  sellBag(covered)
+  if (covered.zone !== 1) throw new Error('selling the bag bought the gate')
+  if (gateButtonText(covered) !== 'UNLOCK  $3,200') throw new Error(`after sell: ${gateButtonText(covered)}`)
+  const opened = tryUnlock(covered)
+  const zoneAfter: number = covered.zone
+  if (opened !== 'ok' || zoneAfter !== 2) throw new Error('paid unlock did not open')
+
+  const short = park(200, 400)
+  if (tryUnlock(short) !== 'poor' || short.zone !== 1) throw new Error('short wallet unlocked')
+  const need = gateButtonText(short)
+  if (!need?.startsWith('NEED')) throw new Error(`short label: ${need}`)
+  if (!grindSeam(short) || !short.floors[40].blocks.some((block) => block.hp > 0)) {
+    throw new Error('cash + bag short did not regrow the seam')
+  }
+
+  const spent = park(2500, 1000)
+  if (gateButtonText(spent) !== 'SEND UP ORE') throw new Error('pre-spend label')
+  spent.cash = 100
+  if (!grindSeam(spent) || spent.zone !== 1) throw new Error('spending did not regrow a blank face')
+  console.log('gate checks: bag covers -> SEND UP ORE (no unlock); cash+bag short -> seam regrows')
+}
+
 const seeds = [1, 2, 3, 4, 5, 6, 7, 8]
 for (const taps of [2.4, 3.0, 3.6]) summarize('eager', taps, seeds)
+gateChecks()
 setRng(Math.random)
