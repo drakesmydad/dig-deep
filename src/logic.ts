@@ -121,9 +121,28 @@ function asZone(value: unknown): ZoneId {
   return typeof value === 'number' && value >= 1 && value <= 8 ? (value as ZoneId) : 1
 }
 
+function shaftDepth(state: GameState): number {
+  const last = state.floors[state.floors.length - 1]
+  if (!last) return 0
+  return (last.index + 1) * METERS + state.extraDepth
+}
+
+/** Depth the next new floor would claim. This is the line a locked gate holds. */
 function frontierNext(state: GameState): number {
   const last = state.floors[state.floors.length - 1]
+  if (!last) return METERS
   return (last.index + 2) * METERS + state.extraDepth
+}
+
+function faceBlocksShaft(state: GameState): boolean {
+  const last = state.floors[state.floors.length - 1]
+  return !last || last.blocks.some((block) => blocksShaft(block))
+}
+
+/** The unpaid gate the shaft has reached, whether or not the face still has rock. */
+function reachedGate(state: GameState): (typeof GATES)[number] | null {
+  const depth = frontierNext(state)
+  return GATES.find((gate) => state.zone < gate.zone && depth >= gate.depth) ?? null
 }
 
 function emptyReport(): OfflineReport {
@@ -159,14 +178,16 @@ export function bagValue(state: GameState): number {
 }
 
 export function gateInfo(state: GameState): Gate | null {
-  const last = state.floors[state.floors.length - 1]
-  if (!last || last.blocks.some((b) => blocksShaft(b))) return null
-  const depth = frontierNext(state)
-  const def = GATES.find((gate) => state.zone < gate.zone && depth >= gate.depth)
+  const def = reachedGate(state)
   if (!def) return null
+  const shaft = shaftDepth(state)
+  // A save already deeper than this gate keeps its depth. The card sits here,
+  // even while the seam still has rock, so there is a button to pay.
+  const overshot = shaft >= def.depth
+  if (!overshot && faceBlocksShaft(state)) return null
   return {
     zone: def.zone,
-    depth: def.depth,
+    depth: shaft > def.depth ? shaft : def.depth,
     cost: def.cost,
     title: def.title,
     blurb: def.blurb,
@@ -184,7 +205,8 @@ function refillFace(floor: Floor): void {
 
 /** Regrow the 1.5x seam when the face is empty and cash plus bag is still short. */
 export function reconcileGate(state: GameState): boolean {
-  const gate = gateInfo(state)
+  if (faceBlocksShaft(state)) return false
+  const gate = reachedGate(state)
   if (!gate || state.cash + bagValue(state) >= gate.cost) return false
   refillFace(state.floors[state.floors.length - 1])
   return true
@@ -201,8 +223,9 @@ export function gateButtonText(state: GameState): string | null {
 function openNext(state: GameState): 'opened' | 'refilled' | 'gate' | 'busy' {
   const last = state.floors[state.floors.length - 1]
   if (!last || last.blocks.some((b) => blocksShaft(b))) return 'busy'
-  const gate = gateInfo(state)
-  if (gate) {
+  // Crew, the player, and offline progress all arrive here. An unpaid gate
+  // stops the shaft even when the save was already deeper than the catalog depth.
+  if (reachedGate(state)) {
     if (reconcileGate(state)) return 'refilled'
     return 'gate'
   }
@@ -383,12 +406,14 @@ export function shownDepth(state: GameState): number {
   if (pristine) return 0
   const gate = gateInfo(state)
   if (gate) return gate.depth
-  return (last.index + 1) * METERS + state.extraDepth
+  return shaftDepth(state)
 }
 
 export function goalText(state: GameState): string {
   const next = GATES.find((gate) => gate.zone === ((state.zone + 1) as ZoneId))
   if (!next) return 'ALIEN HIVE  KEEP DIGGING'
+  const shaft = shaftDepth(state)
+  if (shaft >= next.depth) return `${next.short}  ${shaft}m  ${formatMoney(next.cost)}`
   return `${next.short}  ${next.depth}m  ${formatMoney(next.cost)}`
 }
 
@@ -521,7 +546,10 @@ function revealReachedGate(state: GameState): void {
   const next = GATES.find((gate) => gate.zone === ((state.zone + 1) as ZoneId))
   const last = state.floors[state.floors.length - 1]
   if (!next || !last) return
-  const shown = (last.index + 1) * METERS + state.extraDepth
+  const shown = shaftDepth(state)
+  // Already past this gate: keep every block and the depth. The card is drawn
+  // at the bottom of the shaft instead of snapping the number back.
+  if (shown >= next.depth) return
   if (shown + METERS < next.depth) return
   for (const block of last.blocks) {
     if (!isEventBlock(block.kind)) block.hp = 0

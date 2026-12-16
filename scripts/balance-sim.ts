@@ -21,6 +21,7 @@ import {
   gateInfo,
   grantCash,
   grindSeam,
+  loadGame,
   newGame,
   sellBag,
   setRng,
@@ -232,9 +233,122 @@ function gateChecks(): void {
   console.log('gate checks: bag covers -> SEND UP ORE (no unlock); cash+bag short -> seam regrows')
 }
 
+function dugShaft(zone: 1 | 2 | 3, lastIndex: number, extra: number, cash: number): GameState {
+  setRng(mulberry32(4))
+  const state = newGame(0)
+  state.floors = []
+  for (let i = 0; i <= lastIndex; i++) {
+    const floorZone = i >= 91 ? 3 : i >= 41 ? 2 : 1
+    const floor = makeFloor(i, floorZone, mulberry32(i + 17))
+    for (const block of floor.blocks) block.hp = 0
+    state.floors.push(floor)
+  }
+  state.zone = zone
+  state.extraDepth = extra
+  state.cash = cash
+  state.pickaxe = 8
+  state.miners = 6
+  state.minerSpeed = 5
+  state.elevator = 3
+  state.bagLevel = 5
+  state.totalDug = 4000
+  state.totalEarned = 300000
+  return state
+}
+
+function digCrew(state: GameState, steps: number): void {
+  for (let n = 0; n < steps; n++) {
+    if (state.bag.length >= bagCapacity(state.bagLevel)) sellBag(state)
+    for (const tgt of assignMiners(state)) {
+      if (tgt) swingAt(state, tgt.floor, tgt.block, minerDamage(state.pickaxe))
+    }
+    const face = state.floors[state.floors.length - 1]
+    const block = face.blocks.findIndex((b) => b.hp > 0)
+    if (block >= 0) swingAt(state, face.index, block)
+  }
+}
+
+function wallChecks(): void {
+  const deep = dugShaft(3, 149, 500, 69401)
+  deep.floors[149] = makeFloor(149, 3, mulberry32(21))
+  if (shownDepth(deep) !== 2000) throw new Error(`overshot depth snapped to ${shownDepth(deep)}`)
+  const gate = gateInfo(deep)
+  if (!gate || gate.title !== 'CRYSTAL CAVERN' || gate.depth !== 2000) {
+    throw new Error(`overshot gate: ${gate?.title} @ ${gate?.depth}`)
+  }
+  if (gateButtonText(deep)?.startsWith('UNLOCK')) throw new Error('short wallet offered a free unlock')
+  if (tryUnlock(deep) !== 'poor' || deep.zone !== 3 || deep.cash !== 69401) {
+    throw new Error('overshot save unlocked without paying')
+  }
+  const floorsBefore = deep.floors.length
+  digCrew(deep, 250)
+  deep.lastTick = 0
+  applyOffline(deep, 2 * 60 * 60 * 1000)
+  if (deep.zone !== 3) throw new Error('crew or offline bought the crystal gate')
+  if (shownDepth(deep) > 2000) throw new Error(`dug past the unpaid gate to ${shownDepth(deep)}`)
+  if (deep.floors.length > floorsBefore) throw new Error('a new floor opened past a locked gate')
+  if (gateInfo(deep)?.title !== 'CRYSTAL CAVERN') throw new Error('gate disappeared after grinding')
+
+  const face = deep.floors[deep.floors.length - 1]
+  for (const block of face.blocks) block.hp = 0
+  deep.cash = 240000
+  deep.bag = []
+  const opened = tryUnlock(deep)
+  const zoneAfter: number = deep.zone
+  if (opened !== 'ok' || zoneAfter !== 4 || deep.cash !== 0) {
+    throw new Error(`paid unlock failed zone ${zoneAfter} cash ${deep.cash}`)
+  }
+  if (shownDepth(deep) < 2000) throw new Error(`paying rewound depth to ${shownDepth(deep)}`)
+  if (deep.floors[deep.floors.length - 1].zone !== 4) throw new Error('crystal did not start at the current depth')
+
+  const piled = dugShaft(3, 199, 0, 1000)
+  piled.floors[199] = makeFloor(199, 3, mulberry32(24))
+  if (shownDepth(piled) !== 2000 || gateInfo(piled)?.title !== 'CRYSTAL CAVERN') {
+    throw new Error('floors already past the gate did not keep 2000m behind the crystal card')
+  }
+  const piledFloors = piled.floors.length
+  digCrew(piled, 80)
+  if (piled.zone !== 3 || shownDepth(piled) > 2000 || piled.floors.length > piledFloors) {
+    throw new Error(`real floors walked through the gate to ${shownDepth(piled)}`)
+  }
+
+  const parked = dugShaft(3, 144, 0, 5000)
+  parked.floors[144] = makeFloor(144, 3, mulberry32(22))
+  parked.lastTick = 0
+  applyOffline(parked, 2 * 60 * 60 * 1000)
+  digCrew(parked, 400)
+  if (parked.zone !== 3) throw new Error('fresh shaft bought crystal on its own')
+  if (shownDepth(parked) > 1520) throw new Error(`fresh shaft reached ${shownDepth(parked)}`)
+  const passed = parked.floors.some((floor) => (floor.index + 1) * 10 >= 1520)
+  if (passed || parked.extraDepth > 0) throw new Error('a floor exists below the crystal gate')
+
+  const mem = new Map<string, string>()
+  Object.defineProperty(globalThis, 'localStorage', {
+    value: {
+      getItem: (key: string) => mem.get(key) ?? null,
+      setItem: (key: string, value: string) => mem.set(key, String(value)),
+      removeItem: (key: string) => mem.delete(key),
+    },
+    configurable: true,
+  })
+  const saved = dugShaft(3, 149, 500, 69401)
+  saved.floors[149] = makeFloor(149, 3, mulberry32(23))
+  const keepHp = saved.floors[149].blocks.map((block) => block.hp)
+  localStorage.setItem('digdeep.v1', JSON.stringify(saved))
+  const loaded = loadGame(saved.lastTick)
+  if (loaded.state.zone !== 3 || shownDepth(loaded.state) !== 2000) {
+    throw new Error(`load repaired the save wrong: zone ${loaded.state.zone} depth ${shownDepth(loaded.state)}`)
+  }
+  if (gateInfo(loaded.state)?.title !== 'CRYSTAL CAVERN') throw new Error('loaded save hid the crystal gate')
+  const loadedHp = loaded.state.floors[149].blocks.map((block) => block.hp)
+  if (loadedHp.some((hp, i) => hp !== keepHp[i])) throw new Error('load wiped the face of a save already past the gate')
+  console.log('wall checks: 2000m crystal gate stays locked until paid; fresh dig stops at 1520m')
+}
+
 const seeds = [1, 2, 3, 4, 5, 6, 7, 8]
 for (const taps of [2.4, 3.0, 3.6]) summarize('eager', taps, seeds)
 gateChecks()
+wallChecks()
 
 function median(vals: number[]): number {
   const ok = vals.filter((n) => n >= 0).sort((a, b) => a - b)
